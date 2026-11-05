@@ -219,6 +219,7 @@ const ROLE_DEFINITIONS = [
   { value: 'equipment', label: '備品委員', color: '#ed6d35' },
   { value: 'safety',    label: '安全委員', color: '#388F98' },
   { value: 'recorder',    label: '議事録委員', color: '#9cbb1c' },
+  { value: 'carrier',   label: '運搬係',   color: '#7a5c3e' },   // v2.00: 団費 500円のキャッシュバック（設定で変更可）
   { value: 'member',    label: '一般団員', color: '#566573' },
 ];
 
@@ -894,141 +895,193 @@ function showToast(message, type = 'default') {
 }
 
 // ─────────────────────────────────────────
-// メール送信アプリ選択ピッカー
+// 連絡の送信（ポータル共通・v2.00）
 //
-// 使い方:
-//   showMailPicker(mailtoHref);
-//   ※ window.location.href = mailtoHref; の代わりに呼び出す
+//   ポータルから団員に連絡を送るときは、すべてこの Notify を使う（送り方の画面・動きを統一するため）。
 //
-// Gmail URL形式:
-//   https://mail.google.com/mail/?view=cm&fs=1&to=...&su=...&body=...&bcc=...
+//   使い方:
+//     Notify.open({
+//       subject: '件名',
+//       body:    '本文',
+//       recipients: [{ id: '団員ID', name: '氏名', email: 'a@example.com' }],   // 送る相手（BCC で送る）
+//       to: [], cc: [], bcc: [],     // 直接メールアドレスを指定したいとき（任意）
+//       title: '督促メール',          // 画面の見出し（任意）
+//     });
+//
+//   送り方（チャネル）は Notify.registerChannel({ id, label, desc, icon, available(msg), send(msg) }) で追加できる。
+//   いまのチャネル: Gmail / 標準メールアプリ / 宛先と本文をコピー / Discord（準備中）
+//   Discord は今後、サーバー側（GAS など）から Webhook で送る予定。そのため相手は「メールアドレス」ではなく
+//   「団員ID（recipients[].id）」で渡しておく（Discord のユーザーIDは団員IDから引く）。仕様は設計書 §17.6。
+//
+//   既存の showMailPicker(mailtoHref) はこの Notify を呼ぶ形に置き換えた（呼び出し側の変更は不要）。
 // ─────────────────────────────────────────
+const Notify = (() => {
+  const EMAIL_RE = /^[^\s,;<>"'()]+@[^\s,;<>"'()]+\.[^\s,;<>"'()]+$/;   // 1つのアドレスだけを許す
+  const URL_LIMIT = 7000;   // これより長い URL はメールアプリ・Gmail で開けないことがある
+  const channels = [];
+  let current = null;
+
+  const uniq = (a) => [...new Set(a)];
+  const cleanEmails = (list) => uniq((list ?? []).map((e) => String(e ?? '').trim()).filter((e) => EMAIL_RE.test(e)));
+
+  // メッセージを正規化する（recipients のメールは BCC に入れる）
+  function normalize(msg) {
+    const recipients = (msg.recipients ?? []).filter(Boolean);
+    return {
+      title: msg.title || '連絡を送る',
+      subject: String(msg.subject ?? ''),
+      body: String(msg.body ?? ''),
+      recipients,
+      to: cleanEmails(msg.to),
+      cc: cleanEmails(msg.cc),
+      bcc: cleanEmails([...(msg.bcc ?? []), ...recipients.map((r) => r.email)]),
+      noEmail: recipients.filter((r) => !EMAIL_RE.test(String(r.email ?? '').trim())),
+    };
+  }
+  const mailtoOf = (m) => {
+    const q = new URLSearchParams();
+    if (m.cc.length) q.set('cc', m.cc.join(','));
+    if (m.bcc.length) q.set('bcc', m.bcc.join(','));
+    if (m.subject) q.set('subject', m.subject);
+    if (m.body) q.set('body', m.body);
+    return `mailto:${encodeURIComponent(m.to.join(','))}?${q.toString().replace(/\+/g, '%20')}`;
+  };
+  const gmailOf = (m) => {
+    const q = new URLSearchParams({ view: 'cm', fs: '1' });
+    if (m.to.length) q.set('to', m.to.join(','));
+    if (m.cc.length) q.set('cc', m.cc.join(','));
+    if (m.bcc.length) q.set('bcc', m.bcc.join(','));
+    if (m.subject) q.set('su', m.subject);
+    if (m.body) q.set('body', m.body);
+    return `https://mail.google.com/mail/?${q.toString()}`;
+  };
+  const hasAddress = (m) => m.to.length + m.cc.length + m.bcc.length > 0;
+  const tooLong = (url) => url.length > URL_LIMIT;
+
+  function registerChannel(ch) {
+    const i = channels.findIndex((c) => c.id === ch.id);
+    if (i >= 0) channels[i] = ch; else channels.push(ch);
+  }
+
+  // 標準のチャネル
+  const ICON_GMAIL = `<svg viewBox="0 0 48 48" width="22" height="22" xmlns="http://www.w3.org/2000/svg"><path fill="#EA4335" d="M6 40h8V24L2 14v22c0 2.21 1.79 4 4 4z"/><path fill="#34A853" d="M34 40h8c2.21 0 4-1.79 4-4V14l-12 10z"/><path fill="#FBBC05" d="M34 8H14l10 8.3z"/><path fill="#4285F4" d="M14 24v16h20V24L24 16.3z"/><path fill="#EA4335" d="M2 14l12 10V8H6c-2.21 0-4 1.79-4 4z"/></svg>`;
+  const ICON_MAIL = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>`;
+  const ICON_COPY = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25"/></svg>`;
+  const ICON_DISCORD = `<svg viewBox="0 0 24 24" width="22" height="22" xmlns="http://www.w3.org/2000/svg"><path fill="#5865F2" d="M20.32 4.37A19.8 19.8 0 0015.39 2.8a13.7 13.7 0 00-.63 1.3 18.4 18.4 0 00-5.5 0 13.7 13.7 0 00-.64-1.3 19.7 19.7 0 00-4.93 1.53C.53 9.05-.32 13.6.1 18.1a19.9 19.9 0 006.03 3.05c.49-.66.92-1.36 1.3-2.1a12.9 12.9 0 01-2.04-.98l.5-.39a14.2 14.2 0 0012.22 0l.5.39c-.65.39-1.33.71-2.04.98.37.74.81 1.44 1.3 2.1a19.8 19.8 0 006.03-3.05c.5-5.2-.84-9.72-3.58-13.73zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.95-2.42 2.16-2.42 2.18 1.09 2.16 2.42c0 1.34-.95 2.42-2.16 2.42zm7.96 0c-1.18 0-2.16-1.08-2.16-2.42s.95-2.42 2.16-2.42 2.18 1.09 2.16 2.42c0 1.34-.94 2.42-2.16 2.42z"/></svg>`;
+
+  registerChannel({
+    id: 'gmail', label: 'Gmail で開く', desc: 'ブラウザで Gmail の作成画面を開きます', icon: ICON_GMAIL, bg: '#fff5f5',
+    available: (m) => (hasAddress(m) ? true : '宛先がありません'),
+    send: (m) => {
+      const url = gmailOf(m);
+      if (tooLong(url)) showToast('宛先・本文が長いため、開けないことがあります。開けないときは「宛先と本文をコピー」を使ってください', 'error');
+      window.open(url, '_blank', 'noopener');
+    },
+  });
+  registerChannel({
+    id: 'mailapp', label: '標準メールアプリで開く', desc: 'iPhone 標準メール・Outlook など', icon: ICON_MAIL, bg: '#f0f4ff',
+    available: (m) => (hasAddress(m) ? true : '宛先がありません'),
+    send: (m) => {
+      const url = mailtoOf(m);
+      if (tooLong(url)) showToast('宛先・本文が長いため、開けないことがあります。開けないときは「宛先と本文をコピー」を使ってください', 'error');
+      window.location.href = url;
+    },
+  });
+  registerChannel({
+    id: 'copy', label: '宛先と本文をコピー', desc: 'ほかのアプリに貼り付けて送るとき（宛先は BCC 用）', icon: ICON_COPY, bg: '#f4f6f8',
+    available: () => true,
+    send: (m) => {
+      const lines = [];
+      if (m.to.length) lines.push(`宛先: ${m.to.join(', ')}`);
+      if (m.cc.length) lines.push(`CC: ${m.cc.join(', ')}`);
+      if (m.bcc.length) lines.push(`BCC: ${m.bcc.join(', ')}`);
+      lines.push(`件名: ${m.subject}`, '', m.body);
+      navigator.clipboard.writeText(lines.join('\n'))
+        .then(() => showToast('宛先と本文をコピーしました', 'success'))
+        .catch(() => showToast('コピーできませんでした', 'error'));
+    },
+  });
+  registerChannel({
+    id: 'discord', label: 'Discord で送る', desc: '準備中です（今後のアップデートで使えるようになります）', icon: ICON_DISCORD, bg: '#eef0ff',
+    available: () => '準備中',
+    send: () => {},
+  });
+
+  function ensureModal() {
+    let el = document.getElementById('modal-notify');
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'modal-overlay';
+    el.id = 'modal-notify';
+    el.innerHTML = `
+      <div class="modal" style="max-width:400px;">
+        <div class="modal__header">
+          <h2 class="modal__title" id="notify-title">連絡を送る</h2>
+          <button class="modal__close" type="button" data-notify-close aria-label="閉じる">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal__body">
+          <p id="notify-lead" style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-4);"></p>
+          <div id="notify-channels"></div>
+        </div>
+      </div>`;
+    el.addEventListener('click', (e) => {
+      if (e.target === el || e.target.closest('[data-notify-close]')) { el.classList.remove('open'); return; }
+      const b = e.target.closest('[data-channel]');
+      if (!b || b.disabled || !current) return;
+      const ch = channels.find((c) => c.id === b.dataset.channel);
+      if (!ch) return;
+      el.classList.remove('open');
+      ch.send(current);
+    });
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function open(msg) {
+    current = normalize(msg ?? {});
+    const el = ensureModal();
+    el.querySelector('#notify-title').textContent = current.title;
+    const n = current.recipients.length || (current.to.length + current.cc.length + current.bcc.length);
+    el.querySelector('#notify-lead').textContent = `送る方法を選んでください（${n}人）`
+      + (current.noEmail.length ? `。メールアドレスが無い・正しくない ${current.noEmail.length}人はメールでは送られません` : '');
+    el.querySelector('#notify-channels').innerHTML = channels.map((c) => {
+      const ok = c.available(current);
+      const off = ok !== true;
+      return `<button type="button" data-channel="${escHtml(c.id)}" ${off ? 'disabled' : ''}
+          style="display:flex;align-items:center;gap:var(--space-4);width:100%;padding:var(--space-4) var(--space-5);
+                 border:1px solid var(--gray-200);border-radius:var(--radius-lg);background:var(--white);cursor:${off ? 'not-allowed' : 'pointer'};
+                 text-align:left;margin-bottom:var(--space-3);opacity:${off ? '.55' : '1'};">
+          <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:${c.bg};border-radius:var(--radius-md);">${c.icon}</span>
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">${escHtml(c.label)}</span>
+            <span style="display:block;font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">${escHtml(off ? `${ok}：${c.desc}` : c.desc)}</span>
+          </span>
+        </button>`;
+    }).join('');
+    el.classList.add('open');
+  }
+
+  return { open, registerChannel, isEmail: (e) => EMAIL_RE.test(String(e ?? '').trim()) };
+})();
+
+// 互換: 以前の呼び方（mailto: の URL を渡す）。中身は Notify に渡す
 function showMailPicker(mailtoHref) {
-  // mailto: URL から各フィールドをパース
   let to = '', subject = '', body = '', bcc = '', cc = '';
   try {
-    // 'mailto:A@b.com?subject=...' → pathname='A@b.com', search='?subject=...'
-    const colonIdx = mailtoHref.indexOf(':');
-    const rest     = mailtoHref.slice(colonIdx + 1);
-    const qIdx     = rest.indexOf('?');
-    if (qIdx === -1) {
-      to = decodeURIComponent(rest);
-    } else {
-      to = decodeURIComponent(rest.slice(0, qIdx));
+    const rest = mailtoHref.slice(mailtoHref.indexOf(':') + 1);
+    const qIdx = rest.indexOf('?');
+    to = decodeURIComponent(qIdx === -1 ? rest : rest.slice(0, qIdx));
+    if (qIdx !== -1) {
       const sp = new URLSearchParams(rest.slice(qIdx + 1));
-      subject  = sp.get('subject') ?? '';
-      body     = sp.get('body')    ?? '';
-      bcc      = sp.get('bcc')     ?? '';
-      cc       = sp.get('cc')      ?? '';
+      subject = sp.get('subject') ?? ''; body = sp.get('body') ?? ''; bcc = sp.get('bcc') ?? ''; cc = sp.get('cc') ?? '';
     }
   } catch (e) {
     console.warn('[HighasuiDX] showMailPicker: mailtoHref のパースに失敗しました', e);
   }
-
-  // Gmail 用 URL を構築
-  const gp = new URLSearchParams();
-  gp.set('view', 'cm');
-  gp.set('fs',   '1');
-  if (to)      gp.set('to',   to);
-  if (subject) gp.set('su',   subject);
-  if (body)    gp.set('body', body);
-  if (bcc)     gp.set('bcc', bcc);
-  if (cc)      gp.set('cc',  cc);
-  const gmailHref = `https://mail.google.com/mail/?${gp.toString()}`;
-
-  // ピッカーモーダルを動的生成（初回のみ）
-  if (!document.getElementById('modal-mail-picker')) {
-    const el = document.createElement('div');
-    el.className = 'modal-overlay';
-    el.id = 'modal-mail-picker';
-    el.innerHTML = `
-      <div class="modal" style="max-width:380px;">
-        <div class="modal__header">
-          <h2 class="modal__title">メールアプリを選択</h2>
-          <button class="modal__close" onclick="closeModal('modal-mail-picker')">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-          </button>
-        </div>
-        <div class="modal__body">
-          <p style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-5);">
-            メールを送信するアプリを選択してください。
-          </p>
-
-          <!-- Gmail -->
-          <button id="mail-picker-gmail"
-            style="display:flex;align-items:center;gap:var(--space-4);width:100%;
-                   padding:var(--space-4) var(--space-5);border:1px solid var(--gray-200);
-                   border-radius:var(--radius-lg);background:var(--white);cursor:pointer;
-                   text-align:left;transition:all var(--transition-fast);margin-bottom:var(--space-3);"
-            onmouseover="this.style.background='var(--gray-100)';this.style.borderColor='var(--navy-400)'"
-            onmouseout="this.style.background='var(--white)';this.style.borderColor='var(--gray-200)'">
-            <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
-                          background:#fff5f5;border-radius:var(--radius-md);">
-              <svg viewBox="0 0 48 48" width="22" height="22" xmlns="http://www.w3.org/2000/svg">
-                <path fill="#EA4335" d="M6 40h8V24L2 14v22c0 2.21 1.79 4 4 4z"/>
-                <path fill="#34A853" d="M34 40h8c2.21 0 4-1.79 4-4V14l-12 10z"/>
-                <path fill="#FBBC05" d="M34 8H14l10 8.3z"/>
-                <path fill="#4285F4" d="M14 24v16h20V24L24 16.3z"/>
-                <path fill="#EA4335" d="M2 14l12 10V8H6c-2.21 0-4 1.79-4 4z"/>
-              </svg>
-            </span>
-            <div>
-              <p style="font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">Gmail で開く</p>
-              <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">ブラウザでGmailの作成画面を開きます</p>
-            </div>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
-                 width="14" height="14" style="margin-left:auto;color:var(--gray-400);flex-shrink:0;">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-            </svg>
-          </button>
-
-          <!-- 標準メールアプリ -->
-          <button id="mail-picker-default"
-            style="display:flex;align-items:center;gap:var(--space-4);width:100%;
-                   padding:var(--space-4) var(--space-5);border:1px solid var(--gray-200);
-                   border-radius:var(--radius-lg);background:var(--white);cursor:pointer;
-                   text-align:left;transition:all var(--transition-fast);"
-            onmouseover="this.style.background='var(--gray-100)';this.style.borderColor='var(--navy-400)'"
-            onmouseout="this.style.background='var(--white)';this.style.borderColor='var(--gray-200)'">
-            <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
-                          background:#f0f4ff;border-radius:var(--radius-md);">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                   stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75
-                     m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243
-                     a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0
-                     L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/>
-              </svg>
-            </span>
-            <div>
-              <p style="font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">標準メールアプリで開く</p>
-              <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">iPhone標準メール・Outlookなど</p>
-            </div>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
-                 width="14" height="14" style="margin-left:auto;color:var(--gray-400);flex-shrink:0;">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-            </svg>
-          </button>
-        </div>
-      </div>`;
-    el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); });
-    document.body.appendChild(el);
-  }
-
-  // ボタンのハンドラを毎回上書き（URLが変わるため）
-  document.getElementById('mail-picker-gmail').onclick = () => {
-    closeModal('modal-mail-picker');
-    window.open(gmailHref, '_blank');
-  };
-  document.getElementById('mail-picker-default').onclick = () => {
-    closeModal('modal-mail-picker');
-    window.location.href = mailtoHref;
-  };
-
-  openModal('modal-mail-picker');
+  const split = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+  Notify.open({ title: 'メールを送る', subject, body, to: split(to), cc: split(cc), bcc: split(bcc) });
 }
 
 // ─────────────────────────────────────────

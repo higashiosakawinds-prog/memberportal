@@ -399,6 +399,7 @@ const contentCell = (e) => `
   <strong>${esc(e.description)}</strong>
   <span class="acct-sub">${esc(catName(e))}${e.vendor ? ` ／ ${esc(e.vendor)}` : ''}${e.event_name ? ` ／ 🎵 ${esc(e.event_name)}` : ''}${
     e.source_type && !['manual', 'correction'].includes(e.source_type) ? ` ／ ${esc(A.SOURCE_LABEL[e.source_type] ?? e.source_type)}: ${esc(e.source_label ?? '')}` : ''}</span>
+  ${e.source_type === 'dues' && MGR ? `<button class="acct-photo-btn" type="button" data-dues="${esc(e.id)}">内訳（誰の・いつの分）</button>` : ''}
   ${correctionNote(e)}`;
 
 // ════════════════════════════════════════
@@ -1144,6 +1145,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.querySelector('.main-content').addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.photos)   A.openPhotos(findEntry(t.dataset.photos), { onChanged: () => loadAll().catch(() => {}) });
+    if (t.dataset.dues)     A.openDuesBreakdown(findEntry(t.dataset.dues));
     if (t.dataset.edit)     openEdit(findEntry(t.dataset.edit));
     if (t.dataset.correct)  openCorrection(findEntry(t.dataset.correct));
     if (t.dataset.withdraw) withdraw(t.dataset.withdraw);

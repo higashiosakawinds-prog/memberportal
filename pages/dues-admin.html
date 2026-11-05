@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="site-header" id="site-header"></header>
@@ -32,10 +33,10 @@
 
     <nav class="acct-tabs" id="tabs" hidden>
       <button class="acct-tab" data-tab="status"   type="button">支払い状況</button>
-      <button class="acct-tab" data-tab="monthly"  type="button">月末の確認</button>
-      <button class="acct-tab" data-tab="cash"     type="button">現金の受け取り</button>
+      <button class="acct-tab" data-tab="monthly"  type="button">月末の確認 <span class="acct-tab__count" id="cnt-monthly" hidden></span></button>
+      <button class="acct-tab" data-tab="cash"     type="button">現金の受け渡し <span class="acct-tab__count" id="cnt-cash" hidden></span></button>
       <button class="acct-tab" data-tab="post"     type="button">出納へ計上 <span class="acct-tab__count" id="cnt-post" hidden></span></button>
-      <button class="acct-tab" data-tab="mail"     type="button">督促メール</button>
+      <button class="acct-tab" data-tab="mail"     type="button">督促の連絡</button>
       <button class="acct-tab" data-tab="settings" type="button">設定</button>
     </nav>
 
@@ -73,21 +74,40 @@
 
     <!-- ═════ 月末の確認（クレジットなど） ═════ -->
     <section class="acct-panel" data-panel="monthly" hidden>
+      <div class="acct-section" id="mo-pending-wrap" hidden>
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">TO CONFIRM</p>
+          <h2 class="acct-section__title">確認待ちの支払い</h2>
+        </div>
+        <p class="form-hint">振込の申告と、会計管理者が自分の分として記録した支払いです。入金を確かめてから確定してください（ご自身の分は確定できません）。</p>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>団員</th><th>何月分</th><th class="num">金額</th><th>方法・記録した人</th><th></th></tr></thead>
+            <tbody id="mo-pending"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="acct-section__head">
+        <p class="page-header__eyebrow">MONTH END</p>
+        <h2 class="acct-section__title">月末の確認</h2>
+      </div>
       <p class="form-hint" style="margin-bottom:var(--space-3);">
         クレジットの方は団員の手続きがありません。毎月末に支払いを確かめ、払われていた人の行を押して選び、「支払いを確認した」を押してください。
-        選んだ人のその月の団費が「支払済」になります（ご自身は選べません。別の会計管理者が行います）。
+        クレジットはカードで請求される額（区分の通常の額）を記録します。休団・特例措置でその月の団費が少ないときは、差額が「返金（現金で渡す）」になります。
+        ご自身も選べますが、ご自身の分は「確認待ち」になり、別の会計管理者が確定します。
       </p>
       <div class="acct-toolbar">
         <select class="form-control" id="mo-month" aria-label="月"></select>
         <select class="form-control" id="mo-method" aria-label="支払い方法">
-          <option value="credit">クレジットの人</option><option value="cash">現金の人</option><option value="">全員</option>
+          <option value="credit">クレジットの人</option>
         </select>
+        <span class="acct-sub" style="display:inline;">現金は「現金の受け渡し」の QR で記録します</span>
         <label style="font-size:var(--text-sm);"><input type="checkbox" id="mo-hide-paid" checked> 確認済みの人を隠す</label>
         <span id="mo-count" class="acct-sub"></span>
       </div>
       <div class="acct-table-wrap">
         <table class="acct-table">
-          <thead><tr><th>選択</th><th>団員</th><th>区分・理由</th><th class="num">その月の団費</th><th>状態</th></tr></thead>
+          <thead><tr><th>選択</th><th>団員</th><th>区分・理由</th><th class="num">記録する額</th><th>状態</th></tr></thead>
           <tbody id="mo-tbody"></tbody>
         </table>
       </div>
@@ -96,16 +116,25 @@
         <span class="acct-select-bar__info"><strong id="mo-sel-count">0</strong> 人を選択中　合計 <strong id="mo-sel-total">¥0</strong></span>
         <span class="acct-select-bar__go"><button class="btn btn-gold" id="btn-monthly" type="button" disabled>支払いを確認した</button></span>
       </div>
+      <div class="acct-section" style="margin-top:var(--space-6);">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">CARRIER</p>
+          <h2 class="acct-section__title">運搬係のキャッシュバック</h2>
+        </div>
+        <p class="form-hint">役職「運搬係」の人（その月に団費が発生している人）に、設定の額のキャッシュバックを作ります。作ったあと「現金の受け渡し」で渡してください。同じ月は2回作られません。</p>
+        <p class="form-hint" id="mo-carrier-info"></p>
+        <button class="btn btn-outline" id="btn-carrier" type="button">この月のキャッシュバックを作る</button>
+      </div>
     </section>
 
     <!-- ═════ 現金の受け取り ═════ -->
     <section class="acct-panel" data-panel="cash" hidden>
       <div class="acct-section">
         <div class="acct-section__head">
-          <p class="page-header__eyebrow">QR CODE</p>
-          <h2 class="acct-section__title">QR コードを読み取る</h2>
+          <p class="page-header__eyebrow">RECEIVE</p>
+          <h2 class="acct-section__title">現金を受け取る</h2>
         </div>
-        <p class="form-hint">団員の「団費登録」画面に出る QR コードを読み取ってください。</p>
+        <p class="form-hint">団員の「団費登録」画面に出る QR コードを読み取ってください。団員が選んだ月と額が表示されます。</p>
         <div class="flex gap-2" style="margin-top:var(--space-3);">
           <button class="btn btn-gold" id="btn-scan" type="button">カメラを起動</button>
           <button class="btn btn-outline" id="btn-scan-stop" type="button" hidden>止める</button>
@@ -116,10 +145,16 @@
       </div>
       <div class="acct-section">
         <div class="acct-section__head">
-          <p class="page-header__eyebrow">MANUAL</p>
-          <h2 class="acct-section__title">手で記録する</h2>
+          <p class="page-header__eyebrow">REFUND</p>
+          <h2 class="acct-section__title">返金・キャッシュバックを渡す</h2>
         </div>
-        <p class="form-hint">「支払い状況」で団員の行を押すと、その団員の支払いを記録できます（振込・まとめ払い・一部払いもこちら）。</p>
+        <p class="form-hint">渡す人を選んで「QR を表示」を押し、相手に読み取ってもらってから現金を渡してください。相手が読み取ると「渡した」になります。</p>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>団員</th><th>内容</th><th class="num">合計</th><th></th></tr></thead>
+            <tbody id="rf-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -127,11 +162,13 @@
     <section class="acct-panel" data-panel="post" hidden>
       <p class="form-hint" style="margin-bottom:var(--space-3);">
         確定した支払いを、出納の「団費収入」として申請します。現金とクレジットは入金先が違うので、分けて計上してください。
-        クレジットの手数料は支出（支払手数料）として別の行になります。申請は別の会計管理者が承認すると出納帳に記録されます。
+        クレジットの手数料は支出（支払手数料）として別の行になります。渡した返金・キャッシュバックは支出（団費の返金）として申請します。
+        申請は別の会計管理者が承認すると出納帳に記録されます。出納帳では「内訳」から、誰のいつの分が含まれているかを見られます。
       </p>
       <div class="acct-toolbar">
         <select class="form-control" id="po-method">
           <option value="cash">現金の支払い</option><option value="credit">クレジットの支払い</option><option value="transfer">振込の支払い</option>
+          <option value="refund">渡した返金・キャッシュバック（支出）</option>
         </select>
         <span id="po-count" class="acct-sub"></span>
       </div>
@@ -167,7 +204,7 @@
       </div>
       <div class="acct-table-wrap mb-4">
         <table class="acct-table">
-          <thead><tr><th>団員</th><th>状態</th><th>メール</th></tr></thead>
+          <thead><tr><th>団員</th><th>状態</th></tr></thead>
           <tbody id="ml-tbody"></tbody>
         </table>
       </div>
@@ -176,9 +213,9 @@
       <div class="form-group"><label class="form-label" for="ml-body">本文</label>
         <textarea class="form-control" id="ml-body" rows="12"></textarea></div>
       <div class="flex gap-2" style="flex-wrap:wrap;">
-        <button class="btn btn-outline" id="btn-ml-copy" type="button">宛先をコピー</button>
-        <button class="btn btn-gold" id="btn-ml-open" type="button">メールアプリで開く（BCC）</button>
+        <button class="btn btn-gold" id="btn-ml-send" type="button">送る（送り方を選ぶ）</button>
       </div>
+      <p class="form-hint" style="margin-top:var(--space-2);">送り方は Gmail・標準メールアプリ・コピーから選べます（Discord は準備中）。メールは一人ずつ見えないよう BCC で送ります。</p>
     </section>
 
     <!-- ═════ 設定 ═════ -->
@@ -189,7 +226,8 @@
           <h2 class="acct-section__title">団費の金額（月額）</h2>
         </div>
         <p class="form-hint">金額を変えるときは「何月から」を指定します（今月以降）。それより前の月は前の金額のまま計算されます。<br>
-          休団中は「休団中」の金額、特例措置の期間は通常の半額、特例のあとは同じ月数（休団の月は数えない）だけ通常の1.5倍になります。これに当てはまらない月は、団員ごとの「個別設定」で決めます。</p>
+          休団中は休団前の区分の1/3（正団員・正団員（学生）だけ。ほかの区分は0円）、特例措置の期間は通常の半額、特例のあとは同じ月数（休団の月は数えない）だけ通常の1.5倍になります。これに当てはまらない月は、団員ごとの「個別設定」で決めます。<br>
+          「運搬係のキャッシュバック」は、役職が運搬係の人に毎月現金で渡す額です。</p>
         <div class="dues-form">
           <label class="form-group"><span class="form-label">区分</span><select class="form-control" id="fee-cat"></select></label>
           <label class="form-group"><span class="form-label">適用開始月</span><input type="month" class="form-control" id="fee-from"></label>
@@ -219,6 +257,25 @@
   </div>
 </div>
 
+<!-- 返金を渡す QR -->
+<div class="modal-overlay" id="modal-refund-qr">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal__header">
+      <h2 class="modal__title">返金を渡す</h2>
+      <button class="modal__close" type="button" id="btn-rq-close">&times;</button>
+    </div>
+    <div class="modal__body">
+      <div class="alert alert-warning mb-4"><span>相手のスマホの「団費登録」→「返金を受け取る」でこの QR を読み取ってもらい、現金を渡してください。</span></div>
+      <div id="rq-canvas" style="display:flex;justify-content:center;padding:var(--space-4) 0;"></div>
+      <p id="rq-info" style="text-align:center;font-size:var(--text-sm);color:var(--gray-700);"></p>
+      <p id="rq-wait" class="form-hint" style="text-align:center;">相手が読み取るのを待っています…（15分で無効になります）</p>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline btn-sm" type="button" id="btn-rq-manual">QR を使えないとき</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-container" id="toast-container"></div>
 <script src="../js/supabase.js"></script>
 <script src="../js/config.js"></script>
@@ -237,10 +294,12 @@ const toast = A.toast;
 const ME = A.me();
 const CUR = A.todayStr().slice(0, 7);
 const CATS = ['regular', 'regular_student', 'trainee', 'support'];
+const RATE_CATS = [...CATS, 'carrier_cashback'];
+const rateLabel = (c) => (c === 'carrier_cashback' ? '運搬係のキャッシュバック' : (A.MEMBER_CAT[c] ?? c));
 const SHORT = { paid: '済', partial: '一部', reported: '申告', unpaid: '未', due: '今月', upcoming: '', rest: '休', exempt: '免', free: '0円', not_member: '' };
 
 const S = {
-  members: [], summary: {}, status: {}, payments: [], allocs: [], periods: [], fees: [], overrides: [],
+  members: [], summary: {}, status: {}, payments: [], allocs: [], periods: [], fees: [], overrides: [], refunds: [],
   fy: A.fiscalYearOf(A.todayStr()), tab: null,
 };
 const byId = (id) => document.getElementById(id);
@@ -255,8 +314,8 @@ async function loadAll() {
   byId('load-error').hidden = true;
   try {
     const months = fyMonths(S.fy);
-    const [mem, sum, st, pays, allocs, pers, fees, ovs] = await Promise.all([
-      _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana,part,category,email,payment_method').order('last_kana').order('first_kana'),
+    const [mem, sum, st, pays, allocs, pers, fees, ovs, rfs] = await Promise.all([
+      _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana,part,category,email,payment_method,roles').order('last_kana').order('first_kana'),
       _sb.rpc('dues_member_summary'),
       _sb.rpc('dues_status', { p_from: months[0], p_to: months[11] }),
       _sb.from('dues_payments').select('*').order('received_date', { ascending: false }).order('created_at', { ascending: false }),
@@ -264,8 +323,9 @@ async function loadAll() {
       _sb.from('member_dues_periods').select('*').order('start_mi'),
       _sb.from('dues_fee_rates').select('*').order('category').order('effective_from', { ascending: false }),
       _sb.from('dues_fee_overrides').select('*').order('month'),
+      _sb.from('dues_refunds').select('*').order('created_at', { ascending: false }),
     ]);
-    const err = [mem, sum, st, pays, allocs, pers, fees, ovs].find((r) => r.error)?.error;
+    const err = [mem, sum, st, pays, allocs, pers, fees, ovs, rfs].find((r) => r.error)?.error;
     if (err) throw err;
     S.members = mem.data ?? [];
     S.summary = Object.fromEntries((sum.data ?? []).map((r) => [r.member_id, r]));
@@ -276,6 +336,7 @@ async function loadAll() {
     S.periods = pers.data ?? [];
     S.fees = fees.data ?? [];
     S.overrides = ovs.data ?? [];
+    S.refunds = rfs.data ?? [];
   } catch (e) {
     byId('load-error').hidden = false;
     byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（誤った操作を防ぐため、読み込めるまで操作しないでください）`;
@@ -286,7 +347,10 @@ async function loadAll() {
 }
 function renderCounts() {
   const set = (id, n) => { const el = byId(id); el.hidden = !n; el.textContent = n; };
-  set('cnt-post', S.payments.filter((p) => p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy).length);
+  set('cnt-post', S.payments.filter((p) => p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy).length
+    + S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).length);
+  set('cnt-monthly', pendingConfirms().length);
+  set('cnt-cash', new Set(S.refunds.filter((r) => r.status === 'pending' && r.member_id !== ME).map((r) => r.member_id)).size);
 }
 
 // ════════════════════════════════════════
@@ -294,6 +358,7 @@ function renderCounts() {
 // ════════════════════════════════════════
 function setTab(tab) {
   S.tab = tab;
+  if (tab !== 'cash') stopRefundWait();
   document.querySelectorAll('.acct-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.acct-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   history.replaceState(null, '', `#${tab}`);
@@ -301,7 +366,7 @@ function setTab(tab) {
   renderTab();
 }
 function renderTab() {
-  ({ status: renderStatus, monthly: renderMonthly, cash: () => {}, post: renderPost, mail: renderMail, settings: renderSettings })[S.tab]?.();
+  ({ status: renderStatus, monthly: renderMonthly, cash: renderCash, post: renderPost, mail: renderMail, settings: renderSettings })[S.tab]?.();
 }
 
 // ── 行を押して選ぶ（確認待ち・計上で共通） ──
@@ -326,7 +391,10 @@ const pickCell = (value, why) => why
 const selectedIds = (tbodyId) => Array.from(byId(tbodyId).querySelectorAll('input[type="checkbox"]:checked')).map((c) => c.value);
 const paymentById = (id) => S.payments.find((p) => p.id === id);
 const monthsOf = (paymentId) => S.allocs.filter((a) => a.payment_id === paymentId).map((a) => a.month).sort();
-const monthsText = (paymentId) => { const m = monthsOf(paymentId); return m.length ? m.map(A.fmtMonthJa).join('、') : '（前払い残高）'; };
+const monthsText = (paymentId) => { const m = monthsOf(paymentId); return m.length ? m.map(A.fmtMonthJa).join('、') : '（どの月にも充てていない）'; };
+// 確認待ちの支払い（ご自身の分は確定できないので除く）
+const pendingConfirms = () => S.payments.filter((p) => p.status === 'reported' && p.member_id !== ME);
+const refundText = (r) => `${A.REFUND_KIND[r.kind] ?? r.kind}${r.month ? `（${A.fmtMonthJa(r.month)}）` : ''}`;
 
 // ════════════════════════════════════════
 //  支払い状況
@@ -343,7 +411,7 @@ function fillStatusFilters() {
   const catSel = byId('st-cat');
   if (catSel.options.length <= 1) catSel.innerHTML += CATS.map((c) => `<option value="${c}">${esc(A.MEMBER_CAT[c] ?? c)}</option>`).join('');
   byId('st-legend').innerHTML = ['paid', 'partial', 'unpaid', 'due', 'upcoming', 'not_member'].map((s) => A.duesBadge(s)).join(' ')
-    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中（休団中の団費）　特＝特例措置・後払い　個＝個別設定</span>';
+    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中（区分の1/3。正団員・学生のみ）　特＝特例措置・後払い　個＝個別設定</span>';
 }
 function memberMatches(m) {
   const q = byId('st-q').value.trim().toLowerCase();
@@ -378,7 +446,8 @@ function renderStatus() {
     const flags = [
       sum.reported_count ? `<span class="dues-flag dues-flag--info">申告 ${esc(sum.reported_count)}件</span>` : '',
       sum.needs_review ? '<span class="dues-flag dues-flag--review">期間を要確認</span>' : '',
-      sum.credit_balance ? `<span class="dues-flag dues-flag--info">前払い ${esc(A.yen(sum.credit_balance))}</span>` : '',
+      sum.credit_balance ? `<span class="dues-flag dues-flag--warn">払いすぎ ${esc(A.yen(sum.credit_balance))}（整理が必要）</span>` : '',
+      sum.refund_pending ? `<span class="dues-flag dues-flag--info">返金 ${esc(A.yen(sum.refund_pending))}（渡す前）</span>` : '',
     ].join('');
     const cells = months.map((mo) => {
       const r = st[mo] ?? { status: 'not_member', fee: 0, paid: 0 };
@@ -413,7 +482,7 @@ async function setPaymentMethod(memberId, value, sel) {
 //  団員の詳細（期間・支払いの記録）
 // ════════════════════════════════════════
 let mbCtx = null;
-const KIND_LABEL = { billable: '団費が発生', rest: '休団（休団中の団費）', exempt: '免除（0円）' };
+const KIND_LABEL = { billable: '団費が発生', rest: '休団（区分の1/3）', exempt: '免除（0円）' };
 function openMember(memberId, month) {
   const m = S.members.find((x) => x.id === memberId);
   if (!m) return;
@@ -423,13 +492,14 @@ function openMember(memberId, month) {
   const pers = S.periods.filter((p) => p.member_id === memberId);
   const pays = S.payments.filter((p) => p.member_id === memberId);
   const ovs = S.overrides.filter((o) => o.member_id === memberId);
+  const rfs = S.refunds.filter((r) => r.member_id === memberId);
   byId('mb-title').textContent = `${m.last_name} ${m.first_name} さん（${m.part ?? ''}）`;
   const unpaidMonths = Object.values(S.status[memberId] ?? {}).filter((r) => ['unpaid', 'partial', 'due'].includes(r.status)).map((r) => r.month);
   byId('mb-body').innerHTML = `
     ${self ? '<div class="alert alert-warning mb-4"><span>ご自身の団費・期間は扱えません。別の会計管理者に依頼してください。</span></div>' : ''}
     <div class="acct-summary">
       <div class="acct-summary__card"><div class="acct-summary__label">未払い（先月まで）</div><div class="acct-summary__value ${sum.unpaid_amount ? 'amount-expense' : ''}">${esc(A.yen(sum.unpaid_amount ?? 0))}</div></div>
-      <div class="acct-summary__card"><div class="acct-summary__label">前払い残高</div><div class="acct-summary__value">${esc(A.yen(sum.credit_balance ?? 0))}</div></div>
+      <div class="acct-summary__card"><div class="acct-summary__label">返金（渡す前）</div><div class="acct-summary__value">${esc(A.yen(sum.refund_pending ?? 0))}</div>${sum.credit_balance ? `<div class="acct-sub amount-expense">払いすぎ ${esc(A.yen(sum.credit_balance))}（下の「支払いを整理する」で返金にします）</div>` : ''}</div>
       <div class="acct-summary__card"><div class="acct-summary__label">団費の発生開始</div><div class="acct-summary__value" style="font-size:var(--text-base);">${sum.first_month ? esc(A.fmtMonthJa(sum.first_month)) : '未登録'}</div></div>
     </div>
 
@@ -444,9 +514,10 @@ function openMember(memberId, month) {
           <option value="auto">古い未払いの月から自動</option><option value="pick">月を選ぶ</option></select></label>
       </div>
       <div class="dues-months" id="mb-months" hidden></div>
+      <p class="form-hint">今月までの月だけに充てます（団費の先払いはできません）。現金は「現金の受け渡し」の QR で受け取るのが基本です。ここは振込・QR を使えないときに使います。</p>
       <div class="flex gap-2" style="margin-top:var(--space-2);flex-wrap:wrap;">
         <button class="btn btn-gold" type="button" id="btn-mb-record" ${self ? 'disabled' : ''}>記録して確定</button>
-        <button class="btn btn-outline" type="button" id="btn-mb-credit" ${self ? 'disabled' : ''}>支払いを整理する（超過分を残高に戻し、未払いの月に充てる）</button>
+        <button class="btn btn-outline" type="button" id="btn-mb-credit" ${self ? 'disabled' : ''}>支払いを整理する（団費を超えた分を未払いの月に充て、残りは返金にする）</button>
       </div>
     </div>
 
@@ -459,7 +530,7 @@ function openMember(memberId, month) {
           ${pers.length ? pers.map((p) => `<tr>
             ${td('期間', `${esc(A.fmtMonthJa(p.start_month))} 〜 ${p.end_month ? esc(A.fmtMonthJa(p.end_month)) : '（現在も）'}`)}
             ${td('種類', esc(KIND_LABEL[p.kind] ?? p.kind) + (p.needs_review ? ' <span class="dues-flag dues-flag--review">要確認</span>' : ''))}
-            ${td('区分', esc(p.kind === 'billable' ? (A.MEMBER_CAT[p.category] ?? p.category) : '—'))}
+            ${td('区分', esc(p.kind === 'billable' ? (A.MEMBER_CAT[p.category] ?? p.category) : p.kind === 'rest' ? `休団前: ${A.MEMBER_CAT[p.category] ?? '—'}` : '—'))}
             ${td('メモ', esc(p.note ?? ''))}</tr>`).join('') : '<tr><td colspan="4" class="acct-empty">期間が登録されていません</td></tr>'}
         </tbody></table>
       </div>
@@ -468,13 +539,13 @@ function openMember(memberId, month) {
         <label class="form-group"><span class="form-label">何月から</span><input type="month" class="form-control" id="pe-from" value="${esc(month ?? CUR)}"></label>
         <label class="form-group"><span class="form-label">何月まで（空欄＝以降ずっと）</span><input type="month" class="form-control" id="pe-to"></label>
         <label class="form-group"><span class="form-label">種類</span><select class="form-control" id="pe-kind">
-          <option value="billable">団費が発生</option><option value="rest">休団（休団中の団費）</option><option value="exempt">免除（0円）</option><option value="none">在籍外（退団など）</option></select></label>
-        <label class="form-group" id="pe-cat-wrap"><span class="form-label">区分</span><select class="form-control" id="pe-cat">
+          <option value="billable">団費が発生</option><option value="rest">休団（区分の1/3）</option><option value="exempt">免除（0円）</option><option value="none">在籍外（退団など）</option></select></label>
+        <label class="form-group" id="pe-cat-wrap"><span class="form-label" id="pe-cat-label">区分</span><select class="form-control" id="pe-cat">
           ${CATS.map((c) => `<option value="${c}" ${sum.current_category === c ? 'selected' : ''}>${esc(A.MEMBER_CAT[c] ?? c)}</option>`).join('')}</select></label>
         <label class="form-group"><span class="form-label">メモ</span><input class="form-control" id="pe-note" maxlength="200"></label>
         <button class="btn btn-gold" type="button" id="btn-pe-save" ${self ? 'disabled' : ''}>期間を保存</button>
       </div>
-      <p class="form-hint">例: 入団した月を直すときは「何月から＝正しい入団月、種類＝団費が発生」、それより前を「在籍外」にします。休団中の月に充てていた支払いは前払い残高に戻ります。</p>
+      <p class="form-hint">例: 入団した月を直すときは「何月から＝正しい入団月、種類＝団費が発生」、それより前を「在籍外」にします。休団は「休団前の区分」の1/3（正団員・正団員（学生）だけ）。団費が下がった月に充てていた分は「払いすぎ」になるので、「支払いを整理する」を押してください。</p>
     </div>
 
     <div class="acct-section">
@@ -499,15 +570,35 @@ function openMember(memberId, month) {
           ${pays.length ? pays.map((p) => {
             const stl = A.DUES_PAY_STATUS[p.status] ?? { label: p.status, cls: 'badge-navy' };
             const canCancel = !self && p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy;
+            const canConfirm = !self && p.status === 'reported';
             return `<tr>
               ${td('日付', esc(p.received_date))}
               ${td('金額', esc(A.yen(p.amount)), 'num')}
               ${td('方法', esc(A.PAY_METHOD[p.method] ?? p.method))}
               ${td('充てた月', esc(monthsText(p.id)))}
               ${td('状態', `<span class="badge ${stl.cls}">${esc(stl.label)}</span>${p.ledger_entry_id ? '<span class="acct-sub">出納に計上済み</span>' : ''}${p.legacy ? '<span class="acct-sub">移行データ</span>' : ''}${p.reject_reason || p.cancel_reason ? `<span class="acct-sub">理由: ${esc(p.reject_reason ?? p.cancel_reason)}</span>` : ''}`)}
-              ${td('', canCancel ? `<button class="btn btn-sm btn-outline" type="button" data-cancel="${esc(p.id)}">取り消す</button>` : '', 'acct-actions')}
+              ${td('', canCancel ? `<button class="btn btn-sm btn-outline" type="button" data-cancel="${esc(p.id)}">取り消す</button>`
+                : canConfirm ? `<button class="btn btn-sm btn-gold" type="button" data-pconfirm="${esc(p.id)}">確定</button> <button class="btn btn-sm btn-outline" type="button" data-preject="${esc(p.id)}">差し戻す</button>` : '', 'acct-actions')}
             </tr>`;
           }).join('') : '<tr><td colspan="6" class="acct-empty">支払いの記録はありません</td></tr>'}
+        </tbody></table>
+      </div>
+    </div>
+
+    <div class="acct-section">
+      <div class="acct-section__head"><p class="page-header__eyebrow">REFUND</p><h2 class="acct-section__title">返金・キャッシュバック</h2></div>
+      <div class="acct-table-wrap">
+        <table class="acct-table"><thead><tr><th>内容</th><th class="num">金額</th><th>状態</th><th></th></tr></thead><tbody>
+          ${rfs.length ? rfs.map((r) => {
+            const stl = A.REFUND_STATUS[r.status] ?? { label: r.status, cls: 'badge-navy' };
+            const who = r.status === 'paid' ? `${A.fmtDateTime(r.paid_at)} ${memberName(r.paid_by)} が渡す${r.paid_via === 'qr' ? '・本人が QR で受け取り' : `（QR なし: ${r.manual_reason ?? ''}）`}` : '';
+            return `<tr>
+              ${td('内容', `${esc(refundText(r))}<span class="acct-sub">${esc(r.reason)}</span>`)}
+              ${td('金額', esc(A.yen(r.amount)), 'num')}
+              ${td('状態', `<span class="badge ${stl.cls}">${esc(stl.label)}</span>${who ? `<span class="acct-sub">${esc(who)}</span>` : ''}${r.ledger_entry_id ? '<span class="acct-sub">出納に計上済み</span>' : ''}${r.cancel_reason ? `<span class="acct-sub">理由: ${esc(r.cancel_reason)}</span>` : ''}`)}
+              ${td('', !self && r.status === 'pending' ? `<button class="btn btn-sm btn-outline" type="button" data-rfcancel="${esc(r.id)}">取り消す</button>` : '', 'acct-actions')}
+            </tr>`;
+          }).join('') : '<tr><td colspan="4" class="acct-empty">返金・キャッシュバックはありません</td></tr>'}
         </tbody></table>
       </div>
     </div>`;
@@ -531,11 +622,19 @@ function openMember(memberId, month) {
   byId('btn-mb-record').addEventListener('click', recordPayment);
   byId('btn-mb-credit')?.addEventListener('click', applyCredit);
   byId('btn-mb-reviewed')?.addEventListener('click', markReviewed);
-  byId('pe-kind').addEventListener('change', (e) => { byId('pe-cat-wrap').hidden = e.target.value !== 'billable'; });
+  const syncPeCat = () => {
+    const k = byId('pe-kind').value;
+    byId('pe-cat-wrap').hidden = !['billable', 'rest'].includes(k);
+    byId('pe-cat-label').textContent = k === 'rest' ? '休団前の区分' : '区分';
+  };
+  byId('pe-kind').addEventListener('change', syncPeCat);
   byId('btn-pe-save').addEventListener('click', savePeriod);
   byId('btn-ov-save').addEventListener('click', saveOverride);
   byId('mb-body').querySelectorAll('[data-ovclear]').forEach((b) => b.addEventListener('click', () => clearOverride(b.dataset.ovclear)));
   byId('mb-body').querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => cancelPayment(b.dataset.cancel)));
+  byId('mb-body').querySelectorAll('[data-pconfirm]').forEach((b) => b.addEventListener('click', () => confirmPayment(b.dataset.pconfirm, refreshMember)));
+  byId('mb-body').querySelectorAll('[data-preject]').forEach((b) => b.addEventListener('click', () => rejectPayment(b.dataset.preject, refreshMember)));
+  byId('mb-body').querySelectorAll('[data-rfcancel]').forEach((b) => b.addEventListener('click', () => cancelRefund(b.dataset.rfcancel)));
   openModal('modal-member');
 }
 async function refreshMember() { const id = mbCtx?.memberId; await loadAll(); if (id && byId('modal-member').classList.contains('open')) openMember(id); }
@@ -553,9 +652,40 @@ async function recordPayment() {
   await refreshMember();
 }
 async function applyCredit() {
+  if (!confirm('団費を超えて充てている分を外し、未払いの月（今月まで）に充てます。それでも残る分は「返金（現金で渡す）」になります。よろしいですか？')) return;
   const { data, error } = await _sb.rpc('dues_apply_credit', { p_member: mbCtx.memberId });
   if (error) { toast(A.errMsg(error), 'error'); return; }
-  toast(data ? `整理しました。${A.yen(data)} を未払いの月に充てました` : '整理しました（新たに充てた月はありません）', 'success');
+  const parts = [];
+  if (data?.allocated) parts.push(`${A.yen(data.allocated)} を未払いの月に充てました`);
+  if (data?.refunded) parts.push(`${A.yen(data.refunded)} を返金にしました（「現金の受け渡し」で渡してください）`);
+  toast(parts.length ? `整理しました。${parts.join('。')}` : '整理しました（変わったところはありません）', 'success');
+  await refreshMember();
+}
+async function confirmPayment(id, after) {
+  const p = paymentById(id);
+  if (!p) return;
+  if (!confirm(`${memberName(p.member_id)} さんの ${A.yen(p.amount)}（${A.PAY_METHOD[p.method] ?? p.method}・${monthsText(id)}）を確定します。入金を確かめましたか？`)) return;
+  const { error } = await _sb.rpc('dues_confirm_payments', { p_ids: [id] });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('確定しました', 'success');
+  await (after ?? loadAll)();
+}
+async function rejectPayment(id, after) {
+  const reason = prompt('差し戻す理由を入力してください（団員に表示されます）');
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { error } = await _sb.rpc('dues_reject_payment', { p_id: id, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('差し戻しました', 'success');
+  await (after ?? loadAll)();
+}
+async function cancelRefund(id) {
+  const reason = prompt('この返金・キャッシュバックを取り消します。理由を入力してください');
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { error } = await _sb.rpc('dues_cancel_refund', { p_id: id, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('取り消しました', 'success');
   await refreshMember();
 }
 async function saveOverride() {
@@ -625,34 +755,62 @@ function fillMonthlySelect() {
   sel.innerHTML = months.map((m) => `<option value="${m}">${A.fmtMonthJa(m)}${m === CUR ? '（今月）' : ''}</option>`).join('');
   if (months.length) sel.value = months.includes(CUR) ? CUR : months[0];
 }
+// その月に記録する額: クレジットはカードの請求額（区分の通常の額）、それ以外は残りの団費
+const monthlyRow = (memberId) => S.status[memberId]?.[byId('mo-month').value];
+const isCreditMode = () => (byId('mo-method').value || 'credit') === 'credit';
+const chargedThisMonth = (memberId, month) => S.payments.some((p) => p.member_id === memberId && p.charge_month === month && ['reported', 'confirmed'].includes(p.status));
 const monthlyRemain = (memberId) => {
-  const r = S.status[memberId]?.[byId('mo-month').value];
-  return r ? Math.max(0, r.fee - r.paid - r.reported) : 0;
+  const r = monthlyRow(memberId);
+  if (!r) return 0;
+  return isCreditMode() ? Number(r.card_charge || 0) : Math.max(0, r.fee - r.paid - r.reported);
 };
+function renderPendingConfirms() {
+  const list = pendingConfirms();
+  byId('mo-pending-wrap').hidden = !list.length;
+  byId('mo-pending').innerHTML = list.map((p) => `<tr>
+      ${td('団員', esc(memberName(p.member_id)))}
+      ${td('何月分', esc(monthsText(p.id)))}
+      ${td('金額', esc(A.yen(p.amount)), 'num')}
+      ${td('方法・記録した人', `${esc(A.PAY_METHOD[p.method] ?? p.method)}<span class="acct-sub">${p.reported_by === p.member_id && p.recorded_by === p.member_id ? '会計管理者本人の分' : '本人の申告'} ${esc(A.fmtDateTime(p.reported_at))}</span>`)}
+      ${td('', `<button class="btn btn-sm btn-gold" type="button" data-pconfirm="${esc(p.id)}">確定</button> <button class="btn btn-sm btn-outline" type="button" data-preject="${esc(p.id)}">差し戻す</button>`, 'acct-actions')}
+    </tr>`).join('');
+}
 function renderMonthly() {
   fillMonthlySelect();
+  renderPendingConfirms();
   const month = byId('mo-month').value, method = byId('mo-method').value, hidePaid = byId('mo-hide-paid').checked;
+  const credit = isCreditMode();
   const rows = S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
-    .filter(({ m, r }) => r && r.kind && r.fee > 0 && (!method || m.payment_method === method))
-    .filter(({ r }) => !hidePaid || r.fee > r.paid);
+    .filter(({ m, r }) => r && r.kind && (!method || m.payment_method === method))
+    .filter(({ r }) => (credit ? Number(r.card_charge || 0) > 0 : r.fee > 0))
+    .filter(({ m, r }) => !hidePaid || (credit ? !chargedThisMonth(m.id, month) : r.fee > r.paid));
   byId('mo-count').textContent = `${rows.length}人`;
   const tb = byId('mo-tbody');
   if (!rows.length) tb.innerHTML = `<tr><td colspan="5" class="acct-empty">${month ? `${esc(A.fmtMonthJa(month))}に確認が必要な人はいません` : '年度を選び直してください'}</td></tr>`;
   else tb.innerHTML = rows.map(({ m, r }) => {
     const rem = Math.max(0, r.fee - r.paid - r.reported);
-    const why = m.id === ME ? 'ご自身'
-      : (r.paid >= r.fee ? '確認済み' : (rem <= 0 && r.reported ? '申告中（団員の詳細で処理）' : (rem <= 0 ? '確認済み' : '')));
-    const basis = r.kind === 'rest' ? '休団中' : (A.FEE_BASIS[r.fee_basis] || A.MEMBER_CAT[r.category] || '');
+    const charge = Number(r.card_charge || 0);
+    let why = '';
+    if (credit) why = chargedThisMonth(m.id, month) ? '確認済み' : (r.fee > 0 && rem <= 0 ? (r.reported ? '確認待ちあり' : '支払い済み') : '');
+    else why = r.paid >= r.fee ? '確認済み' : (rem <= 0 && r.reported ? '確認待ちあり' : (rem <= 0 ? '確認済み' : ''));
+    const basis = r.kind === 'rest' ? `休団中（${A.MEMBER_CAT[r.category] ?? ''}の1/3）` : (A.FEE_BASIS[r.fee_basis] || A.MEMBER_CAT[r.category] || '');
+    const amount = credit
+      ? `${esc(A.yen(charge))}<span class="acct-sub">団費 ${esc(A.yen(r.fee))}${charge > rem && !why ? ` ／ 返金 ${esc(A.yen(charge - Math.max(rem, 0)))}` : ''}${charge < rem && !why ? ` ／ 不足 ${esc(A.yen(rem - charge))}（現金で）` : ''}</span>`
+      : `${esc(A.yen(rem))}${r.paid ? `<span class="acct-sub">支払済 ${esc(A.yen(r.paid))}</span>` : ''}`;
+    const selfNote = m.id === ME ? '<span class="acct-sub">ご自身（確認待ちになります）</span>' : '';
     return `<tr class="${why ? '' : 'acct-selectable'}">
       ${pickCell(m.id, why)}
-      ${td('団員', `${esc(m.last_name)} ${esc(m.first_name)}<span class="acct-sub">${esc(m.part ?? '')}</span>`)}
+      ${td('団員', `${esc(m.last_name)} ${esc(m.first_name)}<span class="acct-sub">${esc(m.part ?? '')}</span>${selfNote}`)}
       ${td('区分・理由', esc(basis))}
-      ${td('その月の団費', `${esc(A.yen(r.fee))}${r.paid ? `<span class="acct-sub">支払済 ${esc(A.yen(r.paid))}</span>` : ''}`, 'num')}
+      ${td('記録する額', amount, 'num')}
       ${td('状態', A.duesBadge(r.status))}
     </tr>`;
   }).join('');
   byId('mo-all').textContent = 'すべて選ぶ';
   updateBar('mo-tbody', 'mo-sel-count', 'mo-sel-total', 'btn-monthly', monthlyRemain);
+  const carriers = S.members.filter((m) => (m.roles ?? []).includes('carrier') && S.status[m.id]?.[month]?.kind === 'billable');
+  const made = S.refunds.filter((r) => r.kind === 'carrier' && r.month === month && r.status !== 'cancelled').length;
+  byId('mo-carrier-info').textContent = `${A.fmtMonthJa(month)}: 運搬係 ${carriers.length}人（作成済み ${made}人）`;
 }
 async function recordMonthly() {
   const ids = selectedIds('mo-tbody');
@@ -660,7 +818,8 @@ async function recordMonthly() {
   const month = byId('mo-month').value;
   const method = byId('mo-method').value || 'credit';
   const total = ids.reduce((s, id) => s + monthlyRemain(id), 0);
-  if (!confirm(`${A.fmtMonthJa(month)}の団費（${ids.length}人・合計 ${A.yen(total)}）を、${A.PAY_METHOD[method]}で支払い済みとして記録します。よろしいですか？`)) return;
+  const self = ids.includes(ME) ? '\n（ご自身の分は「確認待ち」になり、別の会計管理者が確定します）' : '';
+  if (!confirm(`${A.fmtMonthJa(month)}の団費（${ids.length}人・合計 ${A.yen(total)}）を、${A.PAY_METHOD[method]}で支払い済みとして記録します。よろしいですか？${self}`)) return;
   const btn = byId('btn-monthly'); btn.disabled = true;
   const { data, error } = await _sb.rpc('dues_record_bulk', { p_month: month, p_members: ids, p_method: method, p_received_date: null });
   btn.disabled = false;
@@ -668,82 +827,123 @@ async function recordMonthly() {
   toast(`${data}人の${A.fmtMonthJa(month)}分を記録しました`, 'success');
   await loadAll();
 }
+async function makeCarrierCashbacks() {
+  const month = byId('mo-month').value;
+  if (!month) return;
+  if (!confirm(`${A.fmtMonthJa(month)}の運搬係のキャッシュバックを作ります。よろしいですか？`)) return;
+  const { data, error } = await _sb.rpc('dues_generate_carrier_cashbacks', { p_month: month });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast(data ? `${data}人分を作りました。「現金の受け渡し」で渡してください` : '新しく作る人はいませんでした（作成済み、または運搬係がいません）', 'success');
+  await loadAll();
+}
 
 // ════════════════════════════════════════
-//  現金の受け取り（QR）
-//    新形式 "DP2:<ID先頭12文字>:<YYYY-MM>,<YYYY-MM>"／旧形式 "DP:<ID先頭12文字>:<YYYY-MM>"
+//  現金の受け渡し（QR）
+//    受け取る: 団員の QR（"HSD1:<合言葉>"）を読み取る → 内容を確かめて記録
+//    渡す:     返金を選んで QR を表示 → 相手が読み取ると「渡した」になる
 // ════════════════════════════════════════
-let scanStream = null, scanTimer = null;
-async function startScan() {
+let scanner = null;
+function stopScan() { scanner?.stop(); }
+function startScan() {
   byId('scan-result').innerHTML = '';
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-  } catch {
-    toast('カメラを使えませんでした（ブラウザの設定でカメラを許可してください）', 'error');
-    return;
-  }
-  const video = byId('qr-video');
-  video.srcObject = scanStream;
-  await video.play();
-  byId('scan-wrap').hidden = false; byId('btn-scan').hidden = true; byId('btn-scan-stop').hidden = false;
-  const canvas = byId('qr-canvas'); const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  scanTimer = setInterval(() => {
-    if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    ctx.drawImage(video, 0, 0);
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-    if (code?.data) { stopScan(); onDetected(code.data); }
-  }, 200);
+  scanner ??= A.createQrScanner({
+    video: byId('qr-video'), canvas: byId('qr-canvas'), onCode: onDetected,
+    onState: (on) => { byId('scan-wrap').hidden = !on; byId('btn-scan').hidden = on; byId('btn-scan-stop').hidden = !on; },
+  });
+  scanner.start();
 }
-function stopScan() {
-  clearInterval(scanTimer); scanTimer = null;
-  scanStream?.getTracks().forEach((t) => t.stop()); scanStream = null;
-  if (byId('scan-wrap')) { byId('scan-wrap').hidden = true; byId('btn-scan').hidden = false; byId('btn-scan-stop').hidden = true; }
-}
-function onDetected(raw) {
+async function onDetected(raw) {
   const box = byId('scan-result');
   const fail = (msg) => { box.innerHTML = `<div class="alert alert-warning"><span>${esc(msg)}</span></div>`; };
-  const M = '[0-9]{4}-(?:0[1-9]|1[0-2])';   // 月の形式（DB と同じ。監査 #4）
-  const m = new RegExp(`^DP2?:([0-9a-f]{12}):(${M}(?:,${M}){0,11})$`).exec(String(raw).trim());
-  if (!m) { fail('団費の支払い用の QR コードではありません'); return; }
-  const member = S.members.find((x) => String(x.id).replace(/-/g, '').slice(0, 12) === m[1]);
-  if (!member) { fail('団員が見つかりませんでした'); return; }
-  if (member.id === ME) { fail('ご自身の支払いは記録できません。別の会計管理者に読み取ってもらってください'); return; }
-  const months = [...new Set(m[2].split(','))].sort();
-  // 選んだ月の残りの団費（今表示している年度の外の月は、記録時に DB が計算する）
-  let total = 0; const lines = [];
-  for (const mo of months) {
-    const r = S.status[member.id]?.[mo];
-    const rem = r ? Math.max(0, r.fee - r.paid - r.reported) : null;
-    if (rem != null) total += rem;
-    lines.push(`${A.fmtMonthJa(mo)}${rem != null ? ` ${A.yen(rem)}` : ''}`);
-  }
+  const token = A.parseHandoff(raw);
+  if (!token) { fail('団費の受け渡し用の QR コードではありません（団員に「団費登録」画面の QR を出してもらってください）'); return; }
+  const { data, error } = await _sb.rpc('dues_handoff_peek', { p_token: token });
+  if (error) { fail(A.errMsg(error)); return; }
+  if (data.direction !== 'pay') { fail('これは返金を受け取る人が読み取る QR コードです'); return; }
+  const months = (data.months ?? []).map(A.fmtMonthJa).join('、');
   box.innerHTML = `
     <div class="acct-orig" style="margin-top:var(--space-3);">
       <div class="acct-orig__label">読み取った内容</div>
-      <div class="acct-orig__main">${esc(member.last_name)} ${esc(member.first_name)} さん</div>
-      <div class="acct-orig__sub">${esc(lines.join('、'))}</div>
+      <div class="acct-orig__main">${esc(data.member_name)} さん　${esc(A.yen(data.amount))}</div>
+      <div class="acct-orig__sub">${esc(months)}</div>
     </div>
     <div class="dues-form">
-      <label class="form-group"><span class="form-label">受け取った額（円）</span><input type="number" min="1" class="form-control" id="qr-amount" value="${Number(total) || ''}"></label>
+      <label class="form-group"><span class="form-label">受け取った額（円）</span><input type="number" min="1" max="${Number(data.amount)}" class="form-control" id="qr-amount" value="${Number(data.amount)}"></label>
       <button class="btn btn-gold" type="button" id="btn-qr-ok">受け取った（記録して確定）</button>
       <button class="btn btn-outline" type="button" id="btn-qr-cancel">やめる</button>
     </div>
-    <p class="form-hint">一部だけ受け取ったときは額を直してください。選ばれた月の古い順に充てます。</p>`;
+    <p class="form-hint">お金を数えてから押してください。一部だけ受け取ったときは額を直してください（選ばれた月の古い順に充てます）。</p>`;
   byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = ''; });
   byId('btn-qr-ok').addEventListener('click', async () => {
     const amount = Math.round(Number(byId('qr-amount').value));
-    if (!amount || amount <= 0) { toast('受け取った額を入力してください', 'error'); return; }
+    if (!amount || amount <= 0 || amount > data.amount) { toast(`受け取った額は 1〜${data.amount}円 にしてください`, 'error'); return; }
     const btn = byId('btn-qr-ok'); btn.disabled = true;
-    const { error } = await _sb.rpc('dues_record_payment', { p_member: member.id, p_amount: amount, p_method: 'cash',
-      p_received_date: A.todayStr(), p_months: months, p_note: 'QR で受け取り' });
+    const res = await _sb.rpc('dues_handoff_accept', { p_token: token, p_amount: amount });
     btn.disabled = false;
-    if (error) { toast(A.errMsg(error), 'error'); return; }
-    toast(`${member.last_name} ${member.first_name} さんの ${A.yen(amount)} を記録しました`, 'success');
+    if (res.error) { toast(A.errMsg(res.error), 'error'); return; }
+    toast(`${data.member_name} さんから ${A.yen(amount)} を受け取りました`, 'success');
     box.innerHTML = '';
     await loadAll();
   });
+}
+
+function renderCash() {
+  const byMember = {};
+  for (const r of S.refunds.filter((x) => x.status === 'pending')) (byMember[r.member_id] ??= []).push(r);
+  const ids = Object.keys(byMember).sort((a, b) => memberName(a).localeCompare(memberName(b), 'ja'));
+  const tb = byId('rf-tbody');
+  if (!ids.length) { tb.innerHTML = '<tr><td colspan="4" class="acct-empty">渡す返金・キャッシュバックはありません</td></tr>'; return; }
+  tb.innerHTML = ids.map((mid) => {
+    const list = byMember[mid];
+    const waiting = list.some((r) => r.payment_id && paymentById(r.payment_id)?.status !== 'confirmed');
+    // 「支払いを整理する」で自分が作った返金は、別の会計管理者が渡す（DB でも止まる）
+    const ownAdjust = list.some((r) => r.source === 'adjust' && r.created_by === ME);
+    const why = mid === ME ? '<span class="acct-sub">ご自身の分は別の会計管理者から受け取ってください</span>'
+      : waiting ? '<span class="acct-sub">元の支払いが確認待ちです（先に確定してください）</span>'
+      : ownAdjust ? '<span class="acct-sub">ご自身が整理で作った返金を含むため、別の会計管理者が渡します</span>' : '';
+    return `<tr>
+      ${td('団員', esc(memberName(mid)))}
+      ${td('内容', list.map((r) => `${esc(refundText(r))} ${esc(A.yen(r.amount))}`).join('<br>'))}
+      ${td('合計', esc(A.yen(list.reduce((s, r) => s + r.amount, 0))), 'num')}
+      ${td('', mid === ME || waiting || ownAdjust ? why :`<button class="btn btn-sm btn-gold" type="button" data-rfqr="${esc(mid)}">QR を表示して渡す</button>`, 'acct-actions')}
+    </tr>`;
+  }).join('');
+}
+// 返金の QR を出して、相手が読み取るのを待つ（3秒ごとに状態を確かめる）
+let refundWait = null;
+function stopRefundWait() { clearInterval(refundWait?.timer); refundWait = null; closeModal('modal-refund-qr'); }
+async function showRefundQr(memberId) {
+  const list = S.refunds.filter((r) => r.member_id === memberId && r.status === 'pending');
+  if (!list.length) return;
+  const ids = list.map((r) => r.id);
+  const { data, error } = await _sb.rpc('dues_offer_refund', { p_member: memberId, p_ids: ids });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  A.drawHandoffQr(byId('rq-canvas'), data.token);
+  byId('rq-info').textContent = `${memberName(memberId)} さんへ ${A.yen(data.amount)}（${list.length}件）`;
+  openModal('modal-refund-qr');
+  clearInterval(refundWait?.timer);
+  const expires = new Date(data.expires_at).getTime();
+  refundWait = { memberId, ids, timer: setInterval(async () => {
+    if (Date.now() > expires) { stopRefundWait(); toast('QR の有効期限が切れました。もう一度表示してください', 'error'); return; }
+    const res = await _sb.from('dues_refunds').select('id,status').in('id', ids);
+    if (!res.error && (res.data ?? []).every((r) => r.status === 'paid')) {
+      stopRefundWait();
+      toast(`${memberName(memberId)} さんが受け取りを記録しました`, 'success');
+      await loadAll();
+    }
+  }, 3000) };
+}
+async function markRefundManual() {
+  if (!refundWait) return;
+  const reason = prompt('QR を使わずに渡したことを記録します（受け取った本人の記録は残りません）。理由を入力してください');
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { ids } = refundWait;
+  const { error } = await _sb.rpc('dues_mark_refunds_paid', { p_ids: ids, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  stopRefundWait();
+  toast('渡したことを記録しました', 'success');
+  await loadAll();
 }
 
 // ════════════════════════════════════════
@@ -760,18 +960,34 @@ const loadCardFees = () => {
 };
 function renderPost() {
   const method = byId('po-method').value;
+  const refund = method === 'refund';
   const accSel = byId('po-account'); const cur = accSel.value;
   accSel.innerHTML = A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
-  accSel.value = cur || (A.usableAccounts().find((a) => a.kind === (method === 'cash' ? 'cash' : 'bank'))?.id ?? '');
+  accSel.value = cur || (A.usableAccounts().find((a) => a.kind === (['cash', 'refund'].includes(method) ? 'cash' : 'bank'))?.id ?? '');
   if (!byId('po-date').value) byId('po-date').value = A.todayStr();
   byId('po-fee-wrap').hidden = method !== 'credit';
   const fees = loadCardFees();
   byId('po-fee-rates').innerHTML = CATS.map((c) => `<label class="form-group"><span class="form-label">${esc(A.MEMBER_CAT[c] ?? c)}（円）</span>
     <input type="number" min="0" class="form-control" data-cardfee="${c}" value="${esc(fees[c] ?? '')}"></label>`).join('');
+  const tb = byId('po-tbody');
+  if (refund) {
+    const rl = S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)));
+    byId('po-count').textContent = `未計上 ${rl.length}件`;
+    tb.innerHTML = rl.length ? rl.map((r) => `<tr class="acct-selectable">
+        ${pickCell(r.id, '')}
+        ${td('団員', esc(memberName(r.member_id)))}
+        ${td('渡した日', esc(A.fmtDateTime(r.paid_at)))}
+        ${td('金額', esc(A.yen(r.amount)), 'num')}
+        ${td('内容', esc(refundText(r)))}
+        ${td('渡し方', esc(r.paid_via === 'qr' ? 'QR（本人が受け取りを記録）' : 'QR なし'))}
+      </tr>`).join('') : '<tr><td colspan="6" class="acct-empty">計上していない返金はありません</td></tr>';
+    byId('po-all').textContent = 'すべて選ぶ';
+    updatePostBar();
+    return;
+  }
   const list = S.payments.filter((p) => p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy && p.method === method)
     .sort((a, b) => a.received_date.localeCompare(b.received_date));
   byId('po-count').textContent = `未計上 ${list.length}件`;
-  const tb = byId('po-tbody');
   if (!list.length) tb.innerHTML = '<tr><td colspan="6" class="acct-empty">計上していない支払いはありません</td></tr>';
   else tb.innerHTML = list.map((p) => `<tr class="acct-selectable">
       ${pickCell(p.id, '')}
@@ -792,14 +1008,28 @@ function calcCardFee(ids) {
     return s + Math.max(1, monthsOf(id).length) * Number(fees[cat] || 0);
   }, 0);
 }
+const refundById = (id) => S.refunds.find((r) => r.id === id);
 function updatePostBar() {
-  updateBar('po-tbody', 'po-sel-count', 'po-sel-total', 'btn-post');
+  const refund = byId('po-method').value === 'refund';
+  updateBar('po-tbody', 'po-sel-count', 'po-sel-total', 'btn-post', refund ? (id) => refundById(id)?.amount ?? 0 : null);
+  byId('btn-post').textContent = refund ? '出納へ申請（支出）' : '出納へ申請';
   if (byId('po-method').value === 'credit') byId('po-fee').value = calcCardFee(selectedIds('po-tbody')) || '';
 }
 async function postIncome() {
   const ids = selectedIds('po-tbody');
   if (!ids.length) return;
   const method = byId('po-method').value;
+  if (method === 'refund') {
+    const total = ids.reduce((s, id) => s + (refundById(id)?.amount ?? 0), 0);
+    if (!confirm(`団費の返金 ${A.yen(total)}（${ids.length}件）を、出納の支出として申請します。よろしいですか？`)) return;
+    const btn = byId('btn-post'); btn.disabled = true;
+    const { error } = await _sb.rpc('dues_post_refunds', { p_ids: ids, p_entry_date: byId('po-date').value, p_account_id: byId('po-account').value, p_description: null });
+    btn.disabled = false;
+    if (error) { toast(A.errMsg(error), 'error'); return; }
+    toast('出納へ申請しました。別の会計管理者が「出納」の承認待ちから承認します', 'success');
+    await loadAll();
+    return;
+  }
   const fee = method === 'credit' ? Math.round(Number(byId('po-fee').value || 0)) : 0;
   const total = ids.reduce((s, id) => s + (paymentById(id)?.amount ?? 0), 0);
   if (!confirm(`団費収入 ${A.yen(total)}（${ids.length}件）${fee ? ` と手数料 ${A.yen(fee)}` : ''} を出納へ申請します。よろしいですか？`)) return;
@@ -827,25 +1057,22 @@ function renderMail() {
   const list = mailTargets(month);
   byId('ml-count').textContent = `${list.length}人`;
   byId('ml-tbody').innerHTML = list.length ? list.map(({ m, r }) => `<tr>
-      ${td('団員', esc(`${m.last_name} ${m.first_name}`))}
+      ${td('団員', `${esc(`${m.last_name} ${m.first_name}`)}${Notify.isEmail(m.email) ? '' : ' <span class="dues-flag dues-flag--warn">メール未登録</span>'}`)}
       ${td('状態', `${A.duesBadge(r.status)} <span class="acct-sub" style="display:inline;">残り ${esc(A.yen(r.fee - r.paid))}</span>`)}
-      ${td('メール', !m.email ? '（未登録）' : validEmail(m.email) ? esc(m.email) : `${esc(m.email)} <span class="dues-flag dues-flag--warn">形式が正しくないため送りません</span>`)}
-    </tr>`).join('') : '<tr><td colspan="3" class="acct-empty">この月の未払いの団員はいません</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="2" class="acct-empty">この月の未払いの団員はいません</td></tr>';
   byId('ml-body').value = `団員の皆様
 
 いつも活動にご参加いただきありがとうございます。
 ${A.fmtMonthJa(month)}分の団費のお支払いがまだ確認できておりません。
 
 お支払い方法が「クレジット」の方は、ご登録のカードのお支払い状況をご確認ください。
-「現金」の方は、次回の練習時に会計係までお持ちください（「団費登録」ページの QR コードを見せてください）。
+「現金」の方は、次回の練習時に会計係までお持ちください（「団費登録」ページで支払う月を選び、QR コードを見せてください）。
 
 ご不明な点は会計担当者までご連絡ください。
 
 ──
 東大阪吹奏楽団 会計`;
 }
-// 宛先は1つのメールアドレスだけを許す（カンマなどで宛先を増やせないように。監査 #3）
-const validEmail = (e) => /^[^\s,;<>"'()]+@[^\s,;<>"'()]+\.[^\s,;<>"'()]+$/.test(String(e ?? ''));
 // その月が未払い・一部払い・今月分の団員（休団・在籍外は含まない）。年度の外の月は再読み込みが必要
 function mailTargets(month) {
   return S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
@@ -856,10 +1083,10 @@ function mailTargets(month) {
 //  設定（団費の金額）
 // ════════════════════════════════════════
 function renderSettings() {
-  byId('fee-cat').innerHTML = [...CATS, 'rest'].map((c) => `<option value="${c}">${esc(c === 'rest' ? '休団中' : (A.MEMBER_CAT[c] ?? c))}</option>`).join('');
+  byId('fee-cat').innerHTML = RATE_CATS.map((c) => `<option value="${c}">${esc(rateLabel(c))}</option>`).join('');
   if (!byId('fee-from').value) byId('fee-from').value = A.addMonth(CUR, 1);
   byId('fee-tbody').innerHTML = S.fees.length ? S.fees.map((f) => `<tr>
-      ${td('区分', esc(f.category === 'rest' ? '休団中' : (A.MEMBER_CAT[f.category] ?? f.category)))}
+      ${td('区分', esc(rateLabel(f.category)))}
       ${td('適用開始月', f.effective_from === '2000-01' ? '最初から' : esc(A.fmtMonthJa(f.effective_from)))}
       ${td('月額', esc(A.yen(f.amount)), 'num')}
       ${td('更新', `<span class="acct-sub">${esc(A.fmtDateTime(f.updated_at))}${f.updated_by ? ` ${esc(memberName(f.updated_by))}` : ''}</span>`)}
@@ -868,7 +1095,7 @@ function renderSettings() {
 async function saveFee() {
   const cat = byId('fee-cat').value, from = byId('fee-from').value, amount = byId('fee-amount').value;
   if (!from || amount === '') { toast('適用開始月と金額を入力してください', 'error'); return; }
-  if (!confirm(`${cat === 'rest' ? '休団中' : A.MEMBER_CAT[cat]}の団費を ${A.fmtMonthJa(from)} から ${A.yen(amount)} にします。よろしいですか？`)) return;
+  if (!confirm(`${rateLabel(cat)}を ${A.fmtMonthJa(from)} から ${A.yen(amount)} にします。よろしいですか？`)) return;
   const { error } = await _sb.rpc('dues_set_fee', { p_category: cat, p_effective_from: from, p_amount: Math.round(Number(amount)) });
   if (error) { toast(A.errMsg(error), 'error'); return; }
   toast('保存しました', 'success');
@@ -908,10 +1135,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateBar('mo-tbody', 'mo-sel-count', 'mo-sel-total', 'btn-monthly', monthlyRemain);
   });
   byId('btn-monthly').addEventListener('click', recordMonthly);
+  byId('btn-carrier').addEventListener('click', makeCarrierCashbacks);
+  byId('mo-pending').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-pconfirm]'); if (c) { confirmPayment(c.dataset.pconfirm); return; }
+    const r = e.target.closest('[data-preject]'); if (r) rejectPayment(r.dataset.preject);
+  });
 
   // 現金
   byId('btn-scan').addEventListener('click', startScan);
   byId('btn-scan-stop').addEventListener('click', stopScan);
+  byId('rf-tbody').addEventListener('click', (e) => { const b = e.target.closest('[data-rfqr]'); if (b) showRefundQr(b.dataset.rfqr); });
+  byId('btn-rq-close').addEventListener('click', stopRefundWait);
+  byId('btn-rq-manual').addEventListener('click', markRefundManual);
 
   // 計上
   bindSelectable('po-tbody', updatePostBar);
@@ -933,17 +1168,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // メール
   byId('ml-month').addEventListener('change', renderMail);
-  const mailEmails = () => mailTargets(byId('ml-month').value).map(({ m }) => m.email).filter(validEmail);
-  byId('btn-ml-copy').addEventListener('click', () => {
-    const emails = mailEmails();
-    if (!emails.length) { toast('宛先がありません', 'error'); return; }
-    navigator.clipboard.writeText(emails.join(',')).then(() => toast(`${emails.length}件の宛先をコピーしました`, 'success')).catch(() => toast('コピーできませんでした', 'error'));
-  });
-  byId('btn-ml-open').addEventListener('click', () => {
-    const emails = mailEmails();
-    if (!emails.length) { toast('宛先がありません', 'error'); return; }
-    if (emails.length > 40) { toast('宛先が多いため、メールアプリで開けないことがあります。「宛先をコピー」を使ってください', 'error'); }
-    location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}&subject=${encodeURIComponent(byId('ml-subject').value)}&body=${encodeURIComponent(byId('ml-body').value)}`;
+  byId('btn-ml-send').addEventListener('click', () => {
+    const list = mailTargets(byId('ml-month').value);
+    if (!list.length) { toast('送る相手がいません', 'error'); return; }
+    Notify.open({
+      title: '督促の連絡',
+      subject: byId('ml-subject').value,
+      body: byId('ml-body').value,
+      recipients: list.map(({ m }) => ({ id: m.id, name: `${m.last_name} ${m.first_name}`, email: m.email })),
+    });
   });
 
   // 設定

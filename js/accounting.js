@@ -60,8 +60,15 @@ const Accounting = (() => {
   const PAY_METHOD = { cash: '現金', credit: 'クレジット', transfer: '振込' };
   // 団費の理由（DB の dues_status.fee_basis）
   const FEE_BASIS = {
-    normal: '', rest: '休団中', special_half: '特例措置（半額）', special_payback: '特例の後払い（1.5倍）',
+    normal: '', rest: '休団中（区分の1/3）', special_half: '特例措置（半額）', special_payback: '特例の後払い（1.5倍）',
     override: '個別設定', exempt: '免除', none: '在籍外',
+  };
+  // 返金・キャッシュバック（DB の dues_refunds）
+  const REFUND_KIND = { overpaid: '払いすぎの返金', carrier: '運搬係のキャッシュバック' };
+  const REFUND_STATUS = {
+    pending:   { label: '渡す前',   cls: 'badge-warning' },
+    paid:      { label: '渡した',   cls: 'badge-success' },
+    cancelled: { label: '取り消し', cls: 'badge-navy'    },
   };
   const MEMBER_CAT = (typeof CAT_LABELS !== 'undefined') ? CAT_LABELS : {};   // config.js の区分名を正とする
   const fmtMonthJa = (ym) => { const [y, m] = String(ym).split('-'); return `${y}年${Number(m)}月`; };
@@ -612,9 +619,100 @@ const Accounting = (() => {
     return live.map((r) => `<span class="badge ${STATUS[r.status]?.cls ?? 'badge-navy'}">${esc(label)} ${esc(yen(r.amount))}（${esc(STATUS[r.status]?.label ?? r.status)}）</span>`).join(' ');
   }
 
+  // ════════════════════════════════════════
+  //  団費: 現金の受け渡し（QR）
+  //    QR の中身は "HSD1:<24文字の合言葉>"。合言葉は DB が作り、15分・1回だけ使える
+  // ════════════════════════════════════════
+  const HANDOFF_PREFIX = 'HSD1:';
+  const parseHandoff = (raw) => {
+    const m = /^HSD1:([A-Za-z0-9_-]{24})$/.exec(String(raw ?? '').trim());
+    return m ? m[1] : null;
+  };
+  // QR を描く（qrcodejs が読み込まれているページだけ）
+  function drawHandoffQr(el, token) {
+    el.innerHTML = '';
+    // eslint-disable-next-line no-undef
+    new QRCode(el, { text: HANDOFF_PREFIX + token, width: 240, height: 240,
+      colorDark: '#0d1b2a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+  }
+  // カメラで QR を読む（jsQR が読み込まれているページだけ）。見つかったら止めて onCode を呼ぶ
+  function createQrScanner({ video, canvas, onCode, onState }) {
+    let stream = null, timer = null;
+    const stop = () => {
+      clearInterval(timer); timer = null;
+      stream?.getTracks().forEach((t) => t.stop()); stream = null;
+      onState?.(false);
+    };
+    const start = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      } catch {
+        toast('カメラを使えませんでした（ブラウザの設定でカメラを許可してください）', 'error');
+        return;
+      }
+      video.srcObject = stream;
+      await video.play();
+      onState?.(true);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      timer = setInterval(() => {
+        if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        // eslint-disable-next-line no-undef
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        if (code?.data) { stop(); onCode(code.data); }
+      }, 200);
+    };
+    return { start, stop, get running() { return !!stream; } };
+  }
+
+  // ════════════════════════════════════════
+  //  出納の団費の行の内訳（誰の・いつの分か）。会計管理者のみ（DB でも判定）
+  // ════════════════════════════════════════
+  async function openDuesBreakdown(entry) {
+    if (!entry) return;
+    let el = document.getElementById('modal-dues-breakdown');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'modal-overlay';
+      el.id = 'modal-dues-breakdown';
+      el.innerHTML = `<div class="modal" style="max-width:720px;">
+        <div class="modal__header"><h2 class="modal__title">団費の内訳</h2>
+          <button class="modal__close" type="button" data-close>&times;</button></div>
+        <div class="modal__body" id="dues-breakdown-body"></div></div>`;
+      el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-close]')) el.classList.remove('open'); });
+      document.body.appendChild(el);
+    }
+    const body = el.querySelector('#dues-breakdown-body');
+    body.innerHTML = '<div class="loading-spinner" style="margin:24px auto;"></div>';
+    el.classList.add('open');
+    const { data, error } = await requireClient().rpc('dues_ledger_breakdown', { p_entry: entry.id });
+    if (error) { body.innerHTML = `<div class="alert alert-warning"><span>${esc(errMsg(error))}</span></div>`; return; }
+    const rows = data ?? [];
+    const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+    const monthsJa = (m) => (m ? String(m).split(',').map(fmtMonthJa).join('、') : '—');
+    const label = (r) => (r.item_kind === 'refund' ? (REFUND_KIND[r.method] ?? '返金') : (PAY_METHOD[r.method] ?? r.method));
+    body.innerHTML = `
+      <p class="form-hint" style="margin-bottom:var(--space-3);">${esc(entry.description ?? '')}（${esc(yen(entry.amount))}）に含まれる分です。
+        ${entry.type === 'expense' && rows.some((r) => r.item_kind === 'payment') ? 'カード手数料の行は、同じ申請の団費収入の内訳を表示しています。' : ''}</p>
+      <div class="acct-table-wrap"><table class="acct-table">
+        <thead><tr><th>団員</th><th>何月分</th><th>種類</th><th>日付</th><th class="num">金額</th></tr></thead>
+        <tbody>${rows.length ? rows.map((r) => `<tr>
+          <td data-label="団員">${esc(r.member_name)}</td>
+          <td data-label="何月分">${esc(monthsJa(r.months))}</td>
+          <td data-label="種類">${esc(label(r))}</td>
+          <td data-label="日付">${esc(r.item_date ?? '')}</td>
+          <td data-label="金額" class="num">${esc(yen(r.amount))}</td></tr>`).join('')
+          : '<tr><td colspan="5" class="acct-empty">内訳がありません（移行データ、または計上が外れた行です）</td></tr>'}</tbody>
+      </table></div>
+      ${rows.length ? `<p class="form-hint" style="margin-top:var(--space-2);">${rows.length}件　合計 ${esc(yen(total))}</p>` : ''}`;
+  }
+
   return {
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
-    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, fmtMonthJa, addMonth,
+    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
+    parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown,
     duesBadge: (s) => {
       const d = DUES_STATUS[s] ?? { label: s, cls: '' };
       return `<span class="dues-st ${d.cls}">${escHtml(d.label)}</span>`;
