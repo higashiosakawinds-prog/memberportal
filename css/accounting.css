@@ -236,6 +236,57 @@
   .acct-submit-bar .btn-gold { width: 100%; min-height: 44px; }
 }
 
+/* ── 団費の状態（団員×月） ── */
+.dues-st { display: inline-block; min-width: 4.2em; padding: 2px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; }
+.dues-st--paid     { background: rgba(39,174,96,.14);  color: #1e8449; }
+.dues-st--partial  { background: rgba(243,156,18,.18); color: #a66300; }
+.dues-st--reported { background: rgba(41,128,185,.14); color: #1a5276; }
+.dues-st--unpaid   { background: rgba(192,57,43,.14);  color: var(--danger); }
+.dues-st--due      { background: rgba(192,57,43,.06);  color: var(--danger); border: 1px dashed rgba(192,57,43,.5); }
+.dues-st--upcoming { background: var(--gray-100); color: var(--gray-500); }
+.dues-st--rest     { background: rgba(127,140,141,.16); color: #566573; }
+.dues-st--none     { background: transparent; color: var(--gray-300); }
+.dues-months { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.dues-month-pick { position: relative; cursor: pointer; }
+.dues-month-pick input { position: absolute; opacity: 0; }
+.dues-month-pick span {
+  display: inline-flex; flex-direction: column; align-items: center; min-width: 84px; padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--gray-200); border-radius: var(--radius-md); background: var(--white); font-size: var(--text-sm); font-weight: 700; color: var(--navy-800);
+}
+.dues-month-pick span small { font-size: 11px; font-weight: 500; color: var(--gray-500); }
+.dues-month-pick input:checked + span { border-color: var(--gold-500); background: var(--gold-100); }
+.dues-month-pick input:focus-visible + span { outline: 3px solid var(--gold-200); }
+
+/* ── 団費管理: 団員×12か月のマス ── */
+.dues-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; min-width: 0; }
+.dues-cell {
+  border: none; border-radius: 6px; padding: 4px 0 3px; cursor: pointer; font-size: 10px; line-height: 1.2;
+  display: flex; flex-direction: column; align-items: center; min-width: 0; font-weight: 700;
+}
+.dues-cell small { font-size: 10px; font-weight: 600; }
+.dues-cell:hover { outline: 2px solid var(--gold-400); }
+.dues-cell.dues-st--none { background: var(--gray-100); color: var(--gray-300); cursor: default; }
+.dues-member { min-width: 180px; }
+.dues-member__name { font-weight: 700; color: var(--navy-800); }
+.dues-member__meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; font-size: 11px; color: var(--gray-500); }
+.dues-member__meta select { font-size: 11px; padding: 2px 4px; border: 1px solid var(--gray-300); border-radius: 6px; background: var(--white); }
+.dues-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-3); font-size: 11px; }
+.dues-flag { display: inline-block; padding: 0 6px; border-radius: var(--radius-full); font-size: 10px; font-weight: 700; }
+.dues-flag--warn { background: rgba(192,57,43,.12); color: var(--danger); }
+.dues-flag--info { background: rgba(41,128,185,.12); color: #1a5276; }
+.dues-flag--review { background: rgba(243,156,18,.18); color: #a66300; }
+.dues-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.dues-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); align-items: end; margin-top: var(--space-2); }
+.dues-form .form-group { margin: 0; }
+.qr-video-wrap { position: relative; max-width: 360px; margin: var(--space-3) 0; border-radius: var(--radius-lg); overflow: hidden; background: #000; }
+.qr-video-wrap video { width: 100%; display: block; }
+@media (max-width: 640px) {
+  .dues-cells { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .acct-table td.dues-cells-td { grid-column: 1 / -1; }
+  .acct-table td.dues-member-td { grid-column: 1 / -1; }
+  .dues-detail-grid { grid-template-columns: 1fr; }
+}
+
 /* ── 見出し（団費登録画面「MEMBERSHIP FEE 区分・会員費」と同じ形） ── */
 .acct-section { margin-bottom: var(--space-8); }
 .acct-section__head { margin-bottom: var(--space-4); }

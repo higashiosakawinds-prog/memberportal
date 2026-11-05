@@ -38,6 +38,33 @@ const Accounting = (() => {
     manual: '出納画面', activity: '活動', score: '楽譜', instrument: '備品',
     dues: '団費', correction: '訂正', import: '移行',
   };
+  // 団費: 団員×月の状態（DB の dues_status と同じ値）
+  const DUES_STATUS = {
+    paid:       { label: '支払済',   cls: 'dues-st--paid' },
+    partial:    { label: '一部払い', cls: 'dues-st--partial' },
+    reported:   { label: '確認待ち', cls: 'dues-st--reported' },
+    unpaid:     { label: '未払い',   cls: 'dues-st--unpaid' },
+    due:        { label: '今月分',   cls: 'dues-st--due' },
+    upcoming:   { label: 'これから', cls: 'dues-st--upcoming' },
+    rest:       { label: '休団',     cls: 'dues-st--rest' },
+    exempt:     { label: '免除',     cls: 'dues-st--rest' },
+    free:       { label: '0円',      cls: 'dues-st--rest' },
+    not_member: { label: '在籍外',   cls: 'dues-st--none' },
+  };
+  const DUES_PAY_STATUS = {
+    reported:  { label: '確認待ち', cls: 'badge-warning' },
+    confirmed: { label: '確定',     cls: 'badge-success' },
+    rejected:  { label: '差し戻し', cls: 'badge-danger'  },
+    cancelled: { label: '取り消し', cls: 'badge-navy'    },
+  };
+  const PAY_METHOD = { cash: '現金', credit: 'クレジット', transfer: '振込' };
+  const MEMBER_CAT = (typeof CAT_LABELS !== 'undefined') ? CAT_LABELS : {};   // config.js の区分名を正とする
+  const fmtMonthJa = (ym) => { const [y, m] = String(ym).split('-'); return `${y}年${Number(m)}月`; };
+  const addMonth = (ym, n) => {
+    const [y, m] = ym.split('-').map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
   const CORRECTION_LABEL = {
     amount: '金額の訂正', cancel: '取り消し', reverse: '入れ直し（打ち消し）', replace: '入れ直し（新しい内容）',
   };
@@ -582,6 +609,11 @@ const Accounting = (() => {
 
   return {
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
+    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, fmtMonthJa, addMonth,
+    duesBadge: (s) => {
+      const d = DUES_STATUS[s] ?? { label: s, cls: '' };
+      return `<span class="dues-st ${d.cls}">${escHtml(d.label)}</span>`;
+    },
     yen, todayStr, monthOf, fiscalYearOf, fmtDateTime, errMsg, isManager, me,
     statusBadge, reimbBadge, toast,
     loadMasters, loadMembers, categoryById, usableAccounts, isClosedMonth,
