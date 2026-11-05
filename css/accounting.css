@@ -121,10 +121,6 @@
 
 .acct-force-hide { display: none !important; }
 
-/* ── 設定・締めの見出し: 他のページと同じカード見出し ── */
-.acct-card { margin-bottom: var(--space-6); }
-.acct-card .card__body { padding-top: var(--space-3); }
-.acct-card .acct-table-wrap { border: none; border-radius: 0; }
 
 /* ── 選択（承認・精算）: 大きな選択ボックス＋行全体で選べる ── */
 .acct-pick { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 6px; margin: -6px; }
@@ -223,7 +219,6 @@
   .acct-table tr.acct-selectable { padding-right: 64px; }
   .acct-table tr.acct-group { border: none; padding: 0; margin: var(--space-3) 0 var(--space-1); background: transparent; }
   .acct-table tr.acct-group td { background: transparent; font-size: 13px; }
-  .acct-card .card__body { padding-left: var(--space-2); padding-right: var(--space-2); }
   .acct-empty { padding: var(--space-6) var(--space-2); }
 
   .acct-summary { grid-template-columns: 1fr 1fr; gap: var(--space-2); }

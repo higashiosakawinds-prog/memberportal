@@ -150,32 +150,36 @@
 
     <!-- ═════ 月の締め ═════ -->
     <section class="acct-panel" data-panel="close" hidden>
-      <div class="card acct-card">
-        <div class="card__header"><span class="card__title">月を締める</span></div>
-        <div class="card__body">
-          <div class="acct-close-box">
-            <label class="form-group"><span class="form-label">締める月</span>
-              <input type="month" class="form-control" id="cl-month"></label>
-            <div id="cl-preview"></div>
-            <label class="form-group"><span class="form-label">数えた現金の額（円）</span>
-              <input type="number" inputmode="numeric" min="0" class="form-control" id="cl-cash" placeholder="手元の現金を数えた額"></label>
-            <label class="form-group"><span class="form-label">メモ</span>
-              <input type="text" class="form-control" id="cl-notes" maxlength="200"></label>
-            <div><button class="btn btn-gold" id="btn-close-month" type="button">この月を締める</button></div>
-            <p class="form-hint">締めた月の日付の記録は、承認・取消・変更ができなくなります。誤りは開いている月に「訂正」として登録します。
-              締めの解除は団長・GM だけができます。</p>
-          </div>
+      <!-- 見出しは設定画面・団費登録画面と同じ形 -->
+      <div class="acct-section fade-in">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">MONTHLY CLOSING</p>
+          <h2 class="acct-section__title">月を締める</h2>
+        </div>
+        <div class="acct-close-box">
+          <label class="form-group"><span class="form-label">締める月</span>
+            <input type="month" class="form-control" id="cl-month"></label>
+          <div id="cl-preview"></div>
+          <label class="form-group"><span class="form-label">数えた現金の額（円）</span>
+            <input type="number" inputmode="numeric" min="0" class="form-control" id="cl-cash" placeholder="手元の現金を数えた額"></label>
+          <label class="form-group"><span class="form-label">メモ</span>
+            <input type="text" class="form-control" id="cl-notes" maxlength="200"></label>
+          <div><button class="btn btn-gold" id="btn-close-month" type="button">この月を締める</button></div>
+          <p class="form-hint">締めた月の日付の記録は、承認・取消・変更ができなくなります。誤りは開いている月に「訂正」として登録します。
+            締めの解除は団長・GM だけができます。</p>
         </div>
       </div>
-      <div class="card acct-card">
-        <div class="card__header"><span class="card__title">締めの履歴</span></div>
-        <div class="card__body">
-          <div class="acct-table-wrap">
-            <table class="acct-table">
-              <thead><tr><th>月</th><th>状態</th><th class="num">帳簿の現金</th><th class="num">数えた現金</th><th class="num">差額</th><th>締めた日時</th><th>メモ・解除の理由</th><th></th></tr></thead>
-              <tbody id="cl-tbody"></tbody>
-            </table>
-          </div>
+
+      <div class="acct-section fade-in">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">HISTORY</p>
+          <h2 class="acct-section__title">締めの履歴</h2>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>月</th><th>状態</th><th class="num">帳簿の現金</th><th class="num">数えた現金</th><th class="num">差額</th><th>締めた日時</th><th>メモ・解除の理由</th><th></th></tr></thead>
+            <tbody id="cl-tbody"></tbody>
+          </table>
         </div>
       </div>
     </section>
