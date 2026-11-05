@@ -245,6 +245,7 @@ const Auth = {
       if (error) await _sb.auth.signOut({ scope: 'local' });
     }
     localStorage.removeItem('hs_user');
+    if (typeof clearPersonalDrafts === 'function') clearPersonalDrafts();
     const isRoot = !window.location.pathname.includes('/pages/');
     window.location.href = isRoot ? 'pages/auth/login.html' : '../pages/auth/login.html';
   },

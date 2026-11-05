@@ -158,7 +158,7 @@ const ROLE_PERMISSIONS = {
   nav_scoreedit:          ['gm', 'leader','subleader','librarian'],
   nav_distribution:       ['gm', 'leader','subleader'],
   nav_repertoire:         ['gm', 'leader','subleader'],
-  nav_ledger:             ['gm','leader','subleader', 'treasurer','reserver','librarian'],
+  nav_ledger:             ['all'],                           // 出納（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
   nav_dues:               ['all'],                           // 団費登録（全員）
   nav_dues_admin:         ['gm','leader','subleader', 'treasurer'],      // 団費管理（GM・幹部・会計のみ）
   nav_instruments:        ['all'],
@@ -178,6 +178,9 @@ const ROLE_PERMISSIONS = {
   distribution_edit:      ['all'],
   repertoire_edit:        ['all'],
   ledger_edit:            ['all'],
+  // 会計（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
+  acct_manage:            ['gm', 'leader', 'subleader', 'treasurer'],  // 承認・出納帳・精算・締め・設定
+  acct_reopen:            ['gm', 'leader'],                            // 月の締めの解除
 
   // 団費関連
   dues_view:              ['all'],                           // 団費登録ページ閲覧
@@ -739,7 +742,7 @@ function renderHeader(options = {}) {
     <nav class="site-header__nav">
       ${currentUser ? `
         <div class="header-user-info">
-          <span class="header-user-name">${currentUser.name}</span>
+          <span class="header-user-name">${escHtml(currentUser.name)}</span>
           <div class="header-user-roles">${roleBadgesHtml}</div>
         </div>
       ` : ''}
@@ -758,6 +761,7 @@ function renderHeader(options = {}) {
     } else {
       // セッションは localStorage に保存しているため、ここも localStorage から削除する
       localStorage.removeItem('hs_user');
+      clearPersonalDrafts();
       window.location.href = `${rootPrefix}pages/auth/login.html`;
     }
   });
@@ -1025,6 +1029,18 @@ function showMailPicker(mailtoHref) {
   };
 
   openModal('modal-mail-picker');
+}
+
+// ─────────────────────────────────────────
+// ログアウト時に、端末に残る入力途中の内容（会計の下書きなど）を消す
+//   共有 PC で次の人に見られないようにするため
+// ─────────────────────────────────────────
+function clearPersonalDrafts() {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('acct_draft_'))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch { /* localStorage が使えない環境では何もしない */ }
 }
 
 // ─────────────────────────────────────────

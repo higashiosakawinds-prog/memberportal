@@ -1,0 +1,586 @@
+/**
+ * accounting.js — 会計（v2.00）の共通モジュール
+ *
+ *   出納画面（ledger.html）と、他のページ（活動登録・楽譜・備品など）からの申請で共通に使う。
+ *   読み込み順: supabase.js → config.js → common.js → accounting.js
+ *   スタイル:   css/accounting.css
+ *
+ *   ■ 他のページから申請する
+ *     Accounting.openRequest({
+ *       sourceType: 'activity', sourceId: activity.id, sourceLabel: '11/12 練習 ○○会館',
+ *       defaults: { type: 'expense', category: '会場費', entry_date: '2026-11-12', vendor: '○○会館' },
+ *       onSubmitted: (ids) => { ... },
+ *     });
+ *     const map = await Accounting.getRequestsFor('activity', [id1, id2]);  // { id: [{status, amount}] }
+ *     el.innerHTML = Accounting.requestBadgesHtml(map[id], '使用料');
+ *
+ *   ■ 権限について
+ *     画面の出し分けは canDo('acct_manage') で行うが、実際の権限は DB（RLS・RPC）で判定している。
+ *     エラー文は DB 側で日本語にしてあるので、そのまま表示する。
+ */
+const Accounting = (() => {
+  'use strict';
+
+  // ── 表示用の定義 ──
+  const STATUS = {
+    pending:   { label: '承認待ち', cls: 'badge-warning' },
+    approved:  { label: '承認済み', cls: 'badge-success' },
+    rejected:  { label: '却下',     cls: 'badge-danger'  },
+    withdrawn: { label: '取り下げ', cls: 'badge-navy'    },
+    void:      { label: '取消',     cls: 'badge-danger'  },
+  };
+  const REIMB = {
+    unsettled: { label: '未精算',   cls: 'badge-warning' },
+    settled:   { label: '精算済み', cls: 'badge-success' },
+  };
+  const TYPE_LABEL = { income: '収入', expense: '支出', transfer: '振替' };
+  const SOURCE_LABEL = {
+    manual: '出納画面', activity: '活動', score: '楽譜', instrument: '備品',
+    dues: '団費', correction: '訂正', import: '移行',
+  };
+  const MAX_FILES_PER_ROW = 10;
+  const MAX_PDF_BYTES = 5 * 1024 * 1024;
+  const IMAGE_LONG_SIDE = 1600;
+
+  let masters = null;
+  let members = null;
+
+  // ── 小さなヘルパー ──
+  const esc = (v) => escHtml(v);
+  // common.js の showToast は HTML として差し込むので、必ずエスケープしてから渡す
+  // （DB のエラー文には利用者が入力した摘要が入ることがある）
+  const toast = (message, type) => showToast(escHtml(message), type);
+  const yen = (n) => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  const todayStr = () => {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 10);
+  };
+  const monthOf = (dateStr) => String(dateStr || '').slice(0, 7);
+  const fiscalYearOf = (dateStr) => {
+    const [y, m] = String(dateStr).split('-').map(Number);
+    return m >= 4 ? y : y - 1;
+  };
+  const isManager = () => canDo('acct_manage');
+  const me = () => getSessionUser()?.id ?? null;
+  const errMsg = (e) => (e && (e.message || e.error_description)) || '通信に失敗しました。もう一度お試しください';
+  const fmtDateTime = (ts) => {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const statusBadge = (status) => {
+    const s = STATUS[status] ?? { label: status, cls: 'badge-navy' };
+    return `<span class="badge ${s.cls}">${esc(s.label)}</span>`;
+  };
+  const reimbBadge = (reimb) => {
+    const r = REIMB[reimb];
+    return r ? `<span class="badge ${r.cls}">${esc(r.label)}</span>` : '';
+  };
+
+  function requireClient() {
+    if (!_sb) throw new Error('サーバーに接続できません。再読み込みしてください');
+    return _sb;
+  }
+
+  // ════════════════════════════════════════
+  //  マスタ
+  // ════════════════════════════════════════
+  async function loadMasters(force = false) {
+    if (masters && !force) return masters;
+    const sb = requireClient();
+    const [c, a, e, m] = await Promise.all([
+      sb.from('acct_categories').select('id,name,type,receipt_required,sort_order,is_active').order('sort_order'),
+      sb.from('acct_accounts').select('id,name,kind,sort_order,is_active').order('sort_order'),
+      // 予算列は会計管理者以外に権限が無いので、列名を明示する（select=* は不可）
+      sb.from('acct_events').select('id,name,start_date,end_date,activity_id,is_active')
+        .order('start_date', { ascending: false, nullsFirst: false }),
+      sb.rpc('acct_closed_months'),
+    ]);
+    const err = c.error || a.error || e.error || m.error;
+    if (err) throw err;
+    masters = {
+      categories: c.data ?? [],
+      accounts:   a.data ?? [],
+      events:     e.data ?? [],
+      closedMonths: new Set((m.data ?? []).map((x) => (typeof x === 'string' ? x : Object.values(x)[0]))),
+    };
+    return masters;
+  }
+
+  // 立替者の選択肢（会計管理者が代理で申請するとき）
+  async function loadMembers() {
+    if (members) return members;
+    const { data, error } = await requireClient().from('profiles')
+      .select('id,last_name,first_name,last_kana,first_kana').order('last_kana').order('first_kana');
+    if (error) throw error;
+    members = (data ?? []).map((p) => ({ id: p.id, name: `${p.last_name} ${p.first_name}` }));
+    return members;
+  }
+
+  const categoryById = (id) => masters?.categories.find((c) => c.id === id);
+  const usableAccounts = () => (masters?.accounts ?? []).filter((a) => a.is_active && a.kind !== 'legacy');
+  const isClosedMonth = (dateStr) => masters?.closedMonths.has(monthOf(dateStr));
+
+  // ════════════════════════════════════════
+  //  写真（端末側で縮小 → 非公開バケットへ → 記録）
+  // ════════════════════════════════════════
+  async function prepareFile(file) {
+    if (file.type === 'application/pdf') {
+      if (file.size > MAX_PDF_BYTES) throw new Error(`${file.name}: PDF は 5MB までです`);
+      return { blob: file, ext: 'pdf', type: 'application/pdf' };
+    }
+    if (!file.type.startsWith('image/')) throw new Error(`${file.name}: 画像か PDF を選んでください`);
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error(`${file.name}: この画像は読み込めません（iPhone の HEIC 形式の場合は「設定 → カメラ → フォーマット → 互換性優先」にしてください）`));
+        i.src = url;
+      });
+      const scale = Math.min(1, IMAGE_LONG_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * scale);
+      const h = Math.round(img.naturalHeight * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';                 // 透過 PNG の背景を白に
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      // canvas で書き出し直すので、位置情報などの EXIF は残らない
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+      if (!blob) throw new Error(`${file.name}: 画像を変換できませんでした`);
+      return { blob, ext: 'jpg', type: 'image/jpeg', width: w, height: h };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function uploadReceipt(entryId, file) {
+    const sb = requireClient();
+    const p = await prepareFile(file);
+    const path = `${entryId}/${crypto.randomUUID()}.${p.ext}`;
+    // UPDATE のポリシーが無いので upsert は使わない
+    const up = await sb.storage.from('receipts').upload(path, p.blob, { contentType: p.type, upsert: false });
+    if (up.error) throw up.error;
+    const reg = await sb.rpc('acct_register_attachment', {
+      p_entry_id: entryId, p_path: path, p_width: p.width ?? null, p_height: p.height ?? null,
+    });
+    if (reg.error) throw reg.error;
+    return path;
+  }
+
+  async function listAttachments(entryIds) {
+    if (!entryIds.length) return [];
+    const { data, error } = await requireClient().from('acct_attachments')
+      .select('id,entry_id,storage_path,mime_type,uploaded_by,uploaded_at')
+      .in('entry_id', entryIds).is('removed_at', null).order('uploaded_at');
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  async function signedUrl(path) {
+    const { data, error } = await requireClient().storage.from('receipts').createSignedUrl(path, 60);
+    if (error) throw error;
+    return data.signedUrl;
+  }
+
+  // 写真を見るモーダル（なければ作る）
+  async function openPhotos(entry, { onChanged } = {}) {
+    let overlay = document.getElementById('acct-photo-modal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.id = 'acct-photo-modal';
+      overlay.innerHTML = `
+        <div class="modal acct-photo-modal">
+          <div class="modal__header">
+            <h2 class="modal__title">レシート・領収書</h2>
+            <button class="modal__close" type="button" data-close>&times;</button>
+          </div>
+          <div class="modal__body"><div class="acct-photo-list"></div></div>
+        </div>`;
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay || e.target.closest('[data-close]')) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    const list = overlay.querySelector('.acct-photo-list');
+    overlay.querySelector('.modal__title').textContent = `レシート・領収書 — ${entry.description ?? ''}`;
+    list.innerHTML = '<div class="loading-spinner" style="margin:24px auto;"></div>';
+    overlay.classList.add('open');
+    try {
+      const atts = await listAttachments([entry.id]);
+      if (!atts.length) {
+        list.innerHTML = `<p class="text-muted">写真はありません。${entry.receipt_missing_reason
+          ? `<br>領収書が無い理由: ${esc(entry.receipt_missing_reason)}` : ''}</p>`;
+        return;
+      }
+      const urls = await Promise.all(atts.map((a) => signedUrl(a.storage_path)));
+      const canRemove = (a) => entry.status === 'pending' && (a.uploaded_by === me() || isManager());
+      list.innerHTML = atts.map((a, i) => `
+        <figure class="acct-photo">
+          ${a.mime_type === 'application/pdf'
+            ? `<a class="btn btn-outline" href="${esc(urls[i])}" target="_blank" rel="noopener">PDF を開く</a>`
+            : `<a href="${esc(urls[i])}" target="_blank" rel="noopener"><img src="${esc(urls[i])}" alt="レシート ${i + 1}"></a>`}
+          <figcaption>${esc(fmtDateTime(a.uploaded_at))}
+            ${canRemove(a) ? `<button type="button" class="btn btn-sm btn-outline" data-remove="${esc(a.id)}">取り除く</button>` : ''}
+          </figcaption>
+        </figure>`).join('');
+      list.querySelectorAll('[data-remove]').forEach((btn) => btn.addEventListener('click', async () => {
+        if (!confirm('この写真を取り除きますか？（記録は残ります）')) return;
+        const { error } = await requireClient().rpc('acct_remove_attachment', { p_id: btn.dataset.remove });
+        if (error) { toast(errMsg(error), 'error'); return; }
+        toast('写真を取り除きました', 'success');
+        onChanged?.();
+        openPhotos(entry, { onChanged });
+      }));
+    } catch (e) {
+      list.innerHTML = `<p class="form-error">${esc(errMsg(e))}</p>`;
+    }
+  }
+
+  // ════════════════════════════════════════
+  //  申請1行分の入力欄
+  //    opts: { defaults, allowTransfer, allowPayer, members, removable, onChange, onRemove, index }
+  //    戻り値: { el, getData(), getFiles(), setData(d), validate(), clearFiles() }
+  // ════════════════════════════════════════
+  function createRowEditor(opts = {}) {
+    const m = masters;
+    if (!m) throw new Error('loadMasters() を先に呼んでください');
+    const d = { entry_date: todayStr(), type: 'expense', funding: 'account', ...opts.defaults };
+    let files = [];
+
+    const el = document.createElement('div');
+    el.className = 'acct-row';
+    const uid = `r${Math.random().toString(36).slice(2, 9)}`;
+    const eventOptions = m.events.filter((e) => e.is_active)
+      .map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+    const accountOptions = usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    const memberOptions = (opts.members ?? []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+
+    el.innerHTML = `
+      <div class="acct-row__head">
+        <span class="acct-row__no"></span>
+        ${opts.removable ? '<button type="button" class="acct-row__remove" data-act="remove" title="この行を削除">&times;</button>' : ''}
+      </div>
+      <div class="acct-row__grid">
+        <label class="acct-f acct-f--date"><span>日付 <b class="required">*</b></span>
+          <input type="date" class="form-control" data-f="entry_date"></label>
+        <label class="acct-f acct-f--type"><span>収支 <b class="required">*</b></span>
+          <select class="form-control" data-f="type">
+            <option value="expense">支出</option><option value="income">収入</option>
+            ${opts.allowTransfer ? '<option value="transfer">振替（口座間の移動）</option>' : ''}
+          </select></label>
+        <label class="acct-f acct-f--cat" data-show="cat"><span>カテゴリ <b class="required">*</b></span>
+          <select class="form-control" data-f="category_id"></select></label>
+        <label class="acct-f acct-f--amount"><span>金額（円） <b class="required">*</b></span>
+          <input type="number" inputmode="numeric" min="1" step="1" class="form-control" data-f="amount" placeholder="0"></label>
+        <label class="acct-f acct-f--desc"><span>摘要 <b class="required">*</b></span>
+          <input type="text" maxlength="200" class="form-control" data-f="description" placeholder="例：定期演奏会の楽譜購入"></label>
+        <label class="acct-f acct-f--vendor" data-show="vendor"><span>購入先・支払先</span>
+          <input type="text" maxlength="100" class="form-control" data-f="vendor" placeholder="例：ヤマハミュージック"></label>
+        <label class="acct-f acct-f--funding" data-show="funding"><span>お金の出どころ <b class="required">*</b></span>
+          <select class="form-control" data-f="funding">
+            <option value="account">団のお金（現金・口座）</option>
+            <option value="advance">${opts.allowPayer ? '団員が立て替えた' : '自分が立て替えた'}</option>
+          </select></label>
+        <label class="acct-f" data-show="account"><span data-label="account">口座</span>
+          <select class="form-control" data-f="account_id">
+            <option value="">${opts.allowTransfer ? '選んでください' : 'わからない（会計が選びます）'}</option>${accountOptions}
+          </select></label>
+        <label class="acct-f" data-show="to_account"><span>入金先 <b class="required">*</b></span>
+          <select class="form-control" data-f="to_account_id"><option value="">選んでください</option>${accountOptions}</select></label>
+        <label class="acct-f" data-show="payer"><span>立て替えた人 <b class="required">*</b></span>
+          <select class="form-control" data-f="payer_id"><option value="">自分</option>${memberOptions}</select></label>
+        <label class="acct-f" data-show="event"><span>イベント</span>
+          <select class="form-control" data-f="event_id"><option value="">なし</option>${eventOptions}</select></label>
+      </div>
+      <div class="acct-row__photos" data-show="photos">
+        <div class="acct-row__photo-btns">
+          <label class="btn btn-sm btn-outline">📷 撮影
+            <input type="file" accept="image/*" capture="environment" hidden data-act="camera"></label>
+          <label class="btn btn-sm btn-outline">🖼 写真・PDF を選ぶ
+            <input type="file" accept="image/*,application/pdf" multiple hidden data-act="pick"></label>
+          <span class="acct-row__photo-count"></span>
+        </div>
+        <div class="acct-row__thumbs"></div>
+        <label class="acct-f acct-f--reason" data-show="reason"><span>領収書が無い理由 <b class="required">*</b></span>
+          <input type="text" maxlength="200" class="form-control" data-f="receipt_missing_reason"
+            placeholder="例：自動販売機で領収書が出なかった／後日提出"></label>
+      </div>
+      <p class="acct-row__warn form-error" hidden></p>`;
+
+    const $ = (sel) => el.querySelector(sel);
+    const f = (name) => el.querySelector(`[data-f="${name}"]`);
+    const show = (key, on) => el.querySelectorAll(`[data-show="${key}"]`).forEach((x) => { x.hidden = !on; });
+
+    function fillCategories() {
+      const type = f('type').value;
+      const cur = f('category_id').value;
+      const list = m.categories.filter((c) => c.is_active && (c.type === 'both' || c.type === type));
+      f('category_id').innerHTML = '<option value="">選んでください</option>'
+        + list.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+      if (list.some((c) => c.id === cur)) f('category_id').value = cur;
+    }
+
+    function needsReason() {
+      if (f('type').value !== 'expense') return false;
+      const c = categoryById(f('category_id').value);
+      return !!c?.receipt_required && files.length === 0;
+    }
+
+    function refresh() {
+      const type = f('type').value;
+      const transfer = type === 'transfer';
+      if (transfer) f('funding').value = 'account';
+      if (type !== 'expense' && f('funding').value === 'advance') f('funding').value = 'account';
+      const advance = f('funding').value === 'advance';
+      show('cat', !transfer);
+      show('vendor', !transfer);
+      show('funding', type === 'expense');
+      show('account', !advance);
+      show('to_account', transfer);
+      show('payer', advance && !!opts.allowPayer);
+      show('event', !transfer);
+      show('photos', !transfer);
+      show('reason', needsReason());
+      el.querySelector('[data-label="account"]').innerHTML = transfer ? '出金元 <b class="required">*</b>' : '口座';
+      const warn = $('.acct-row__warn');
+      const closed = f('entry_date').value && isClosedMonth(f('entry_date').value);
+      warn.hidden = !closed;
+      warn.textContent = closed ? `${monthOf(f('entry_date').value)} は締め済みのため、この日付では申請できません` : '';
+      $('.acct-row__photo-count').textContent = files.length ? `${files.length}枚` : '';
+      opts.onChange?.();
+    }
+
+    function renderThumbs() {
+      const box = $('.acct-row__thumbs');
+      box.querySelectorAll('img').forEach((img) => URL.revokeObjectURL(img.src));
+      box.innerHTML = '';
+      files.forEach((file, i) => {
+        const item = document.createElement('div');
+        item.className = 'acct-thumb';
+        if (file.type === 'application/pdf') {
+          item.innerHTML = '<span class="acct-thumb__pdf">PDF</span>';
+        } else {
+          const img = document.createElement('img');
+          img.src = URL.createObjectURL(file);
+          img.alt = file.name;
+          item.appendChild(img);
+        }
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.className = 'acct-thumb__rm'; rm.innerHTML = '&times;'; rm.title = '外す';
+        rm.addEventListener('click', () => { files.splice(i, 1); renderThumbs(); refresh(); });
+        item.appendChild(rm);
+        box.appendChild(item);
+      });
+    }
+
+    function addFiles(list) {
+      for (const file of list) {
+        if (files.length >= MAX_FILES_PER_ROW) { toast(`写真は1件につき${MAX_FILES_PER_ROW}枚までです`, 'error'); break; }
+        if (!(file.type.startsWith('image/') || file.type === 'application/pdf')) {
+          toast(`${file.name}: 画像か PDF を選んでください`, 'error'); continue;
+        }
+        files.push(file);
+      }
+      renderThumbs(); refresh();
+    }
+
+    function setData(v) {
+      f('entry_date').value = v.entry_date ?? todayStr();
+      f('type').value = v.type ?? 'expense';
+      fillCategories();
+      let catId = v.category_id ?? '';
+      if (!catId && v.category) catId = m.categories.find((c) => c.name === v.category)?.id ?? '';
+      f('category_id').value = catId;
+      f('amount').value = v.amount ?? '';
+      f('description').value = v.description ?? '';
+      f('vendor').value = v.vendor ?? '';
+      f('funding').value = v.funding ?? 'account';
+      f('account_id').value = v.account_id ?? '';
+      f('to_account_id').value = v.to_account_id ?? '';
+      f('payer_id').value = (v.payer_id && v.payer_id !== me()) ? v.payer_id : '';
+      f('event_id').value = v.event_id ?? '';
+      f('receipt_missing_reason').value = v.receipt_missing_reason ?? '';
+      refresh();
+    }
+
+    function getData() {
+      const type = f('type').value;
+      const out = {
+        entry_date: f('entry_date').value,
+        type,
+        amount: Number(f('amount').value),
+        description: f('description').value.trim(),
+      };
+      if (type !== 'transfer') {
+        out.category_id = f('category_id').value || null;
+        out.vendor = f('vendor').value.trim() || null;
+        out.event_id = f('event_id').value || null;
+      }
+      out.funding = type === 'expense' ? f('funding').value : 'account';
+      if (out.funding === 'advance') {
+        if (opts.allowPayer && f('payer_id').value) out.payer_id = f('payer_id').value;
+      } else {
+        out.account_id = f('account_id').value || null;
+      }
+      if (type === 'transfer') out.to_account_id = f('to_account_id').value || null;
+      if (needsReason()) out.receipt_missing_reason = f('receipt_missing_reason').value.trim() || null;
+      return out;
+    }
+
+    // 画面側の検査（DB 側でも同じ検査をしている）
+    function validate() {
+      const v = getData();
+      if (!v.entry_date) return '日付を入力してください';
+      if (isClosedMonth(v.entry_date)) return `${monthOf(v.entry_date)} は締め済みです`;
+      if (!Number.isInteger(v.amount) || v.amount <= 0) return '金額を1円以上の整数で入力してください';
+      if (v.amount > 100000000) return '金額が大きすぎます';
+      if (!v.description) return '摘要を入力してください';
+      if (v.type !== 'transfer' && !v.category_id) return 'カテゴリを選んでください';
+      if (v.type === 'transfer' && (!v.account_id || !v.to_account_id)) return '振替は出金元と入金先を選んでください';
+      if (v.type === 'transfer' && v.account_id === v.to_account_id) return '出金元と入金先が同じです';
+      if (needsReason() && !v.receipt_missing_reason) return '領収書の写真を付けるか、無い理由を入力してください';
+      return null;
+    }
+
+    el.addEventListener('change', (e) => {
+      if (e.target.matches('[data-act="camera"],[data-act="pick"]')) {
+        addFiles(Array.from(e.target.files ?? []));
+        e.target.value = '';
+        return;
+      }
+      if (e.target === f('type')) fillCategories();
+      refresh();
+    });
+    el.addEventListener('input', (e) => { if (e.target.matches('[data-f]')) opts.onChange?.(); });
+    el.querySelector('[data-act="remove"]')?.addEventListener('click', () => opts.onRemove?.());
+
+    setData(d);
+    return {
+      el,
+      getData, setData, validate,
+      getFiles: () => files.slice(),
+      clearFiles: () => { files = []; renderThumbs(); refresh(); },
+      setNo: (n) => { $('.acct-row__no').textContent = n ? `${n}件目` : ''; },
+    };
+  }
+
+  // ════════════════════════════════════════
+  //  申請（1〜50件）＋写真のアップロード
+  //    rows: [{ data, files }]
+  //    戻り値: { ids, photoErrors: [{ index, file, message }] }
+  // ════════════════════════════════════════
+  async function submitRows(rows, { onProgress } = {}) {
+    const sb = requireClient();
+    const { data: ids, error } = await sb.rpc('acct_submit_entries', { p_entries: rows.map((r) => r.data) });
+    if (error) throw error;
+    const photoErrors = [];
+    let done = 0;
+    const total = rows.reduce((n, r) => n + (r.files?.length ?? 0), 0);
+    for (let i = 0; i < rows.length; i++) {
+      for (const file of rows[i].files ?? []) {
+        try { await uploadReceipt(ids[i], file); }
+        catch (e) { photoErrors.push({ index: i, file: file.name, message: errMsg(e) }); }
+        onProgress?.(++done, total);
+      }
+    }
+    return { ids, photoErrors };
+  }
+
+  // ════════════════════════════════════════
+  //  他のページからの申請（モーダル）
+  // ════════════════════════════════════════
+  async function openRequest({ sourceType, sourceId, sourceLabel, defaults = {}, title, onSubmitted } = {}) {
+    try { await loadMasters(); } catch (e) { toast(errMsg(e), 'error'); return; }
+    let overlay = document.getElementById('acct-request-modal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.id = 'acct-request-modal';
+      overlay.innerHTML = `
+        <div class="modal acct-request-modal">
+          <div class="modal__header">
+            <h2 class="modal__title"></h2>
+            <button class="modal__close" type="button" data-close>&times;</button>
+          </div>
+          <div class="modal__body">
+            <p class="acct-request-source text-muted"></p>
+            <div class="acct-request-row"></div>
+            <p class="form-hint">申請は会計管理者（GM・団長・副団長・会計委員）が承認すると出納帳に記録されます。</p>
+          </div>
+          <div class="modal__footer">
+            <button class="btn btn-outline" type="button" data-close>キャンセル</button>
+            <button class="btn btn-gold" type="button" data-submit>申請する</button>
+          </div>
+        </div>`;
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay || e.target.closest('[data-close]')) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    overlay.querySelector('.modal__title').textContent = title ?? '費用を申請';
+    overlay.querySelector('.acct-request-source').textContent =
+      sourceLabel ? `申請元: ${SOURCE_LABEL[sourceType] ?? sourceType}「${sourceLabel}」` : '';
+    const holder = overlay.querySelector('.acct-request-row');
+    holder.innerHTML = '';
+    const editor = createRowEditor({ defaults: { description: sourceLabel ?? '', ...defaults } });
+    holder.appendChild(editor.el);
+
+    const oldBtn = overlay.querySelector('[data-submit]');
+    const btn = oldBtn.cloneNode(true);           // 前回のリスナーを外す
+    oldBtn.replaceWith(btn);
+    btn.addEventListener('click', async () => {
+      const msg = editor.validate();
+      if (msg) { toast(msg, 'error'); return; }
+      btn.disabled = true; btn.textContent = '送信中…';
+      try {
+        const data = { ...editor.getData(), source_type: sourceType ?? 'manual' };
+        if (sourceType && sourceType !== 'manual') { data.source_id = String(sourceId); data.source_label = sourceLabel ?? null; }
+        const res = await submitRows([{ data, files: editor.getFiles() }]);
+        if (res.photoErrors.length) {
+          toast(`申請しました。写真${res.photoErrors.length}枚を送れませんでした（出納画面の「自分の申請」から追加できます）`, 'warning');
+        } else {
+          toast('申請しました。承認されると出納帳に記録されます', 'success');
+        }
+        overlay.classList.remove('open');
+        onSubmitted?.(res.ids);
+      } catch (e) {
+        toast(errMsg(e), 'error');
+      } finally {
+        btn.disabled = false; btn.textContent = '申請する';
+      }
+    });
+    overlay.classList.add('open');
+  }
+
+  // 元データに紐付いた申請（バッジ・二重申請の警告用）
+  async function getRequestsFor(sourceType, ids) {
+    const list = (ids ?? []).filter(Boolean).map(String);
+    if (!list.length) return {};
+    const { data, error } = await requireClient().from('acct_entries')
+      .select('id,source_id,status,amount,type').eq('source_type', sourceType).in('source_id', list);
+    if (error) throw error;
+    const map = {};
+    for (const r of data ?? []) (map[r.source_id] ??= []).push(r);
+    return map;
+  }
+
+  function requestBadgesHtml(requests, label = '費用') {
+    const live = (requests ?? []).filter((r) => !['rejected', 'withdrawn', 'void'].includes(r.status));
+    return live.map((r) => `<span class="badge ${STATUS[r.status]?.cls ?? 'badge-navy'}">${esc(label)} ${esc(yen(r.amount))}（${esc(STATUS[r.status]?.label ?? r.status)}）</span>`).join(' ');
+  }
+
+  return {
+    STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL,
+    yen, todayStr, monthOf, fiscalYearOf, fmtDateTime, errMsg, isManager, me,
+    statusBadge, reimbBadge, toast,
+    loadMasters, loadMembers, categoryById, usableAccounts, isClosedMonth,
+    get masters() { return masters; },
+    createRowEditor, submitRows, uploadReceipt, listAttachments, signedUrl, openPhotos,
+    openRequest, getRequestsFor, requestBadgesHtml,
+  };
+})();
