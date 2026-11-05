@@ -182,58 +182,62 @@
 
     <!-- ═════ 設定 ═════ -->
     <section class="acct-panel" data-panel="settings" hidden>
-      <div class="card acct-card">
-        <div class="card__header"><span class="card__title">イベント</span></div>
-        <div class="card__body">
-          <div class="acct-toolbar">
-            <input class="form-control acct-span-2" id="ev-name" placeholder="イベント名（例：第50回定期演奏会）" maxlength="80">
-            <input type="date" class="form-control" id="ev-start" title="開始日" aria-label="開始日">
-            <input type="date" class="form-control" id="ev-end" title="終了日" aria-label="終了日">
-            <input type="number" class="form-control" id="ev-bi" placeholder="収入の予算" min="0" style="width:130px;">
-            <input type="number" class="form-control" id="ev-be" placeholder="支出の予算" min="0" style="width:130px;">
-            <button class="btn btn-gold acct-span-2" id="btn-ev-add" type="button">追加</button>
-          </div>
-          <div class="acct-table-wrap">
-            <table class="acct-table">
-              <thead><tr><th>イベント</th><th>期間</th><th class="num">収入（予算）</th><th class="num">支出（予算）</th><th>状態</th><th></th></tr></thead>
-              <tbody id="ev-tbody"></tbody>
-            </table>
-          </div>
+      <!-- 見出しは団費登録画面（dues.html「MEMBERSHIP FEE 区分・会員費」）と同じ形 -->
+      <div class="acct-section fade-in">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">EVENTS</p>
+          <h2 class="acct-section__title">イベント</h2>
+        </div>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="ev-name" placeholder="イベント名（例：第50回定期演奏会）" maxlength="80">
+          <input type="date" class="form-control" id="ev-start" title="開始日" aria-label="開始日">
+          <input type="date" class="form-control" id="ev-end" title="終了日" aria-label="終了日">
+          <input type="number" class="form-control" id="ev-bi" placeholder="収入の予算" min="0" style="width:130px;">
+          <input type="number" class="form-control" id="ev-be" placeholder="支出の予算" min="0" style="width:130px;">
+          <button class="btn btn-gold acct-span-2" id="btn-ev-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>イベント</th><th>期間</th><th class="num">収入（予算）</th><th class="num">支出（予算）</th><th>状態</th><th></th></tr></thead>
+            <tbody id="ev-tbody"></tbody>
+          </table>
         </div>
       </div>
 
-      <div class="card acct-card">
-        <div class="card__header"><span class="card__title">カテゴリ</span></div>
-        <div class="card__body">
-          <div class="acct-toolbar">
-            <input class="form-control acct-span-2" id="cat-name" placeholder="カテゴリ名" maxlength="40">
-            <select class="form-control" id="cat-type"><option value="expense">支出</option><option value="income">収入</option><option value="both">収入・支出</option></select>
-            <label style="font-size:var(--text-sm);"><input type="checkbox" id="cat-receipt" checked> 領収書が必要</label>
-            <button class="btn btn-gold acct-span-2" id="btn-cat-add" type="button">追加</button>
-          </div>
-          <div class="acct-table-wrap">
-            <table class="acct-table">
-              <thead><tr><th>カテゴリ</th><th>収支</th><th>領収書</th><th>状態</th><th></th></tr></thead>
-              <tbody id="cat-tbody"></tbody>
-            </table>
-          </div>
+      <div class="acct-section fade-in">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">CATEGORIES</p>
+          <h2 class="acct-section__title">カテゴリ</h2>
+        </div>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="cat-name" placeholder="カテゴリ名" maxlength="40">
+          <select class="form-control" id="cat-type"><option value="expense">支出</option><option value="income">収入</option><option value="both">収入・支出</option></select>
+          <label style="font-size:var(--text-sm);"><input type="checkbox" id="cat-receipt" checked> 領収書が必要</label>
+          <button class="btn btn-gold acct-span-2" id="btn-cat-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>カテゴリ</th><th>収支</th><th>領収書</th><th>状態</th><th></th></tr></thead>
+            <tbody id="cat-tbody"></tbody>
+          </table>
         </div>
       </div>
 
-      <div class="card acct-card">
-        <div class="card__header"><span class="card__title">口座</span></div>
-        <div class="card__body">
-          <div class="acct-toolbar">
-            <input class="form-control acct-span-2" id="acc-name" placeholder="口座名（口座番号は入れないでください）" maxlength="40">
-            <select class="form-control" id="acc-kind"><option value="bank">銀行口座</option><option value="cash">現金</option></select>
-            <button class="btn btn-gold" id="btn-acc-add" type="button">追加</button>
-          </div>
-          <div class="acct-table-wrap">
-            <table class="acct-table">
-              <thead><tr><th>口座</th><th>種類</th><th class="num">現在の残高</th><th>状態</th><th></th></tr></thead>
-              <tbody id="acc-tbody"></tbody>
-            </table>
-          </div>
+      <div class="acct-section fade-in">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">ACCOUNTS</p>
+          <h2 class="acct-section__title">口座</h2>
+        </div>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="acc-name" placeholder="口座名（口座番号は入れないでください）" maxlength="40">
+          <select class="form-control" id="acc-kind"><option value="bank">銀行口座</option><option value="cash">現金</option></select>
+          <button class="btn btn-gold" id="btn-acc-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>口座</th><th>種類</th><th class="num">今の残高</th><th>状態</th><th></th></tr></thead>
+            <tbody id="acc-tbody"></tbody>
+          </table>
         </div>
       </div>
     </section>

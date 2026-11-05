@@ -240,3 +240,34 @@
   .acct-diff__flow { font-size: var(--text-base); }
   .acct-submit-bar .btn-gold { width: 100%; min-height: 44px; }
 }
+
+/* ── 見出し（団費登録画面「MEMBERSHIP FEE 区分・会員費」と同じ形） ── */
+.acct-section { margin-bottom: var(--space-8); }
+.acct-section__head { margin-bottom: var(--space-4); }
+.acct-section__title { font-size: var(--text-xl); font-weight: 700; color: var(--navy-800); }
+
+/* ── スマホ: カードの中を2列に並べて縦幅を抑える ── */
+@media (max-width: 640px) {
+  .acct-table tr {
+    display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense;
+    column-gap: var(--space-3); row-gap: 2px;
+  }
+  .acct-table td { display: block; width: auto; min-width: 0; padding: 1px 0; }
+  .acct-table td[data-label]::before { margin-top: 2px; font-size: 10px; }
+  /* 横幅いっぱいにする項目 */
+  .acct-table td[data-label="内容"],
+  .acct-table td[data-label="申請・承認"],
+  .acct-table td[data-label="メモ・解除の理由"],
+  .acct-table td[data-label="イベント"],
+  .acct-table td.acct-actions,
+  .acct-table td.acct-empty,
+  .acct-table tr.acct-group td { grid-column: 1 / -1; }
+  .acct-table td[data-label="内容"] strong { font-size: 14px; }
+  .acct-table .acct-sub { font-size: 11px; }
+  .acct-table td.num { font-size: 14px; font-weight: 700; }
+  .acct-table .acct-actions { padding-top: var(--space-1); }
+  .acct-table .acct-actions .btn { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  .acct-table tr.acct-group { display: block; }
+  .acct-corr-note { margin-top: 2px; }
+  .acct-section__title { font-size: var(--text-lg); }
+}
