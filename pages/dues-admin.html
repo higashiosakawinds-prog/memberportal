@@ -639,7 +639,8 @@ function stopScan() {
 function onDetected(raw) {
   const box = byId('scan-result');
   const fail = (msg) => { box.innerHTML = `<div class="alert alert-warning"><span>${esc(msg)}</span></div>`; };
-  const m = /^DP2?:([0-9a-f]{12}):([0-9]{4}-[0-9]{2}(?:,[0-9]{4}-[0-9]{2}){0,11})$/.exec(String(raw).trim());
+  const M = '[0-9]{4}-(?:0[1-9]|1[0-2])';   // 月の形式（DB と同じ。監査 #4）
+  const m = new RegExp(`^DP2?:([0-9a-f]{12}):(${M}(?:,${M}){0,11})$`).exec(String(raw).trim());
   if (!m) { fail('団費の支払い用の QR コードではありません'); return; }
   const member = S.members.find((x) => String(x.id).replace(/-/g, '').slice(0, 12) === m[1]);
   if (!member) { fail('団員が見つかりませんでした'); return; }
@@ -684,7 +685,14 @@ function onDetected(raw) {
 //  出納へ計上
 // ════════════════════════════════════════
 const FEE_KEY = 'dues_card_fee_v1';
-const loadCardFees = () => { try { return JSON.parse(localStorage.getItem(FEE_KEY) || '{}'); } catch { return {}; } };
+// 端末に保存した値は信用せず、数値に直してから使う（監査 #2）
+const loadCardFees = () => {
+  let raw = {};
+  try { raw = JSON.parse(localStorage.getItem(FEE_KEY) || '{}') || {}; } catch { raw = {}; }
+  const out = {};
+  for (const c of CATS) { const v = Number(raw[c]); out[c] = raw[c] === '' || raw[c] == null || !Number.isFinite(v) ? '' : Math.max(0, Math.round(v)); }
+  return out;
+};
 function renderPost() {
   const method = byId('po-method').value;
   const accSel = byId('po-account'); const cur = accSel.value;
@@ -694,7 +702,7 @@ function renderPost() {
   byId('po-fee-wrap').hidden = method !== 'credit';
   const fees = loadCardFees();
   byId('po-fee-rates').innerHTML = CATS.map((c) => `<label class="form-group"><span class="form-label">${esc(A.MEMBER_CAT[c] ?? c)}（円）</span>
-    <input type="number" min="0" class="form-control" data-cardfee="${c}" value="${fees[c] ?? ''}"></label>`).join('');
+    <input type="number" min="0" class="form-control" data-cardfee="${c}" value="${esc(fees[c] ?? '')}"></label>`).join('');
   const list = S.payments.filter((p) => p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy && p.method === method)
     .sort((a, b) => a.received_date.localeCompare(b.received_date));
   byId('po-count').textContent = `未計上 ${list.length}件`;
@@ -756,7 +764,7 @@ function renderMail() {
   byId('ml-tbody').innerHTML = list.length ? list.map(({ m, r }) => `<tr>
       ${td('団員', esc(`${m.last_name} ${m.first_name}`))}
       ${td('状態', `${A.duesBadge(r.status)} <span class="acct-sub" style="display:inline;">残り ${esc(A.yen(r.fee - r.paid))}</span>`)}
-      ${td('メール', esc(m.email ?? '（未登録）'))}
+      ${td('メール', !m.email ? '（未登録）' : validEmail(m.email) ? esc(m.email) : `${esc(m.email)} <span class="dues-flag dues-flag--warn">形式が正しくないため送りません</span>`)}
     </tr>`).join('') : '<tr><td colspan="3" class="acct-empty">この月の未払いの団員はいません</td></tr>';
   byId('ml-body').value = `団員の皆様
 
@@ -771,6 +779,8 @@ ${A.fmtMonthJa(month)}分の団費のお支払いがまだ確認できており�
 ──
 東大阪吹奏楽団 会計`;
 }
+// 宛先は1つのメールアドレスだけを許す（カンマなどで宛先を増やせないように。監査 #3）
+const validEmail = (e) => /^[^\s,;<>"'()]+@[^\s,;<>"'()]+\.[^\s,;<>"'()]+$/.test(String(e ?? ''));
 // その月が未払い・一部払い・今月分の団員（休団・在籍外は含まない）。年度の外の月は再読み込みが必要
 function mailTargets(month) {
   return S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
@@ -851,7 +861,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // メール
   byId('ml-month').addEventListener('change', renderMail);
-  const mailEmails = () => mailTargets(byId('ml-month').value).map(({ m }) => m.email).filter(Boolean);
+  const mailEmails = () => mailTargets(byId('ml-month').value).map(({ m }) => m.email).filter(validEmail);
   byId('btn-ml-copy').addEventListener('click', () => {
     const emails = mailEmails();
     if (!emails.length) { toast('宛先がありません', 'error'); return; }
@@ -860,6 +870,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   byId('btn-ml-open').addEventListener('click', () => {
     const emails = mailEmails();
     if (!emails.length) { toast('宛先がありません', 'error'); return; }
+    if (emails.length > 40) { toast('宛先が多いため、メールアプリで開けないことがあります。「宛先をコピー」を使ってください', 'error'); }
     location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}&subject=${encodeURIComponent(byId('ml-subject').value)}&body=${encodeURIComponent(byId('ml-body').value)}`;
   });
 

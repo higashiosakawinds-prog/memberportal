@@ -158,7 +158,8 @@ async function loadAll() {
   try {
     const [pr, sum, pays, allocs, smx] = await Promise.all([
       _sb.from('profiles').select('id,last_name,first_name,category,payment_method').eq('id', ME).single(),
-      _sb.rpc('dues_member_summary'),
+      // 会計管理者には全員分が返るので、必ず自分を指定する（監査 #1）
+      _sb.rpc('dues_member_summary', { p_member: ME }),
       _sb.from('dues_payments').select('*').eq('member_id', ME).order('received_date', { ascending: false }).order('created_at', { ascending: false }),
       _sb.from('dues_allocations').select('payment_id,month,amount').eq('member_id', ME),
       _sb.from('special_measures').select('*').eq('member_id', ME).order('applied_at', { ascending: false }).limit(1).maybeSingle(),
@@ -166,16 +167,16 @@ async function loadAll() {
     const err = [pr, sum, pays, allocs, smx].find((r) => r.error)?.error;
     if (err) throw err;
     S.profile = pr.data;
-    S.summary = (sum.data ?? [])[0] ?? null;
+    S.summary = (sum.data ?? []).find((r) => r.member_id === ME) ?? null;
     S.payments = pays.data ?? [];
     S.allocs = allocs.data ?? [];
     S.sm = smx.data;
     // 状態: 団費の発生開始月（最大10年前）〜6か月先
     const first = S.summary?.first_month ?? CUR;
     const start = first < A.addMonth(CUR, -119) ? A.addMonth(CUR, -119) : first;
-    const st = await _sb.rpc('dues_status', { p_from: start, p_to: A.addMonth(CUR, 6) });
+    const st = await _sb.rpc('dues_status', { p_from: start, p_to: A.addMonth(CUR, 6), p_member: ME });
     if (st.error) throw st.error;
-    S.months = st.data ?? [];
+    S.months = (st.data ?? []).filter((r) => r.member_id === ME);
   } catch (e) {
     byId('load-error').hidden = false;
     byId('load-error').textContent = `団費の情報を読み込めませんでした: ${A.errMsg(e)}（誤った操作を防ぐため、読み込めるまで支払いの操作はできません）`;
