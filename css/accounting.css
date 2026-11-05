@@ -1,5 +1,35 @@
 /* accounting.css — 会計（v2.00）の画面部品。js/accounting.js と ledger.html で使う */
 
+/* hidden 属性を必ず効かせる（.alert などの display 指定に負けて、隠したはずの部品が出るのを防ぐ） */
+[hidden] { display: none !important; }
+
+/* ── 団費: あなたの団費・期間の説明 ── */
+.dues-hero { background: var(--white); border: 2px solid var(--gold-400); border-radius: var(--radius-lg); padding: var(--space-5); display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-4); }
+.dues-hero__label { font-size: var(--text-xs); color: var(--gray-500); font-weight: 700; }
+.dues-hero__amount { font-family: var(--font-display); font-size: var(--text-3xl); font-weight: 700; color: var(--navy-800); line-height: 1.2; }
+.dues-hero__amount small { font-size: var(--text-sm); font-weight: 400; color: var(--gray-500); }
+.dues-hero__why { display: inline-block; margin-top: 4px; padding: 2px 10px; border-radius: var(--radius-full); background: var(--gold-100); color: #8a6d00; font-size: var(--text-xs); font-weight: 700; }
+.dues-hero__stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); align-content: start; }
+.dues-hero__stat { background: var(--gray-100); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.dues-hero__stat b { display: block; font-family: var(--font-numeric); font-size: var(--text-lg); color: var(--navy-800); }
+.dues-hero__stat b.warn { color: var(--danger); }
+.dues-hero__stat span { font-size: 11px; color: var(--gray-500); }
+.dues-timeline { list-style: none; margin: var(--space-3) 0 0; padding: 0; border-left: 3px solid var(--gold-300); }
+.dues-timeline li { position: relative; padding: var(--space-2) 0 var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--gray-700); }
+.dues-timeline li::before { content: ''; position: absolute; left: -7px; top: 14px; width: 11px; height: 11px; border-radius: 50%; background: var(--gold-500); }
+.dues-timeline li.is-rest::before { background: #7f8c8d; }
+.dues-timeline li.is-special::before { background: #e67e22; }
+.dues-timeline li.is-none::before { background: var(--gray-300); }
+.dues-timeline__when { font-weight: 700; color: var(--navy-800); margin-right: var(--space-2); }
+.dues-timeline__what { font-weight: 600; }
+.dues-timeline__fee { font-family: var(--font-numeric); margin-left: var(--space-2); }
+.dues-timeline__note { display: block; font-size: 11px; color: var(--gray-500); }
+.dues-note-card { background: var(--white); border: 1px solid var(--gray-200); border-left: 4px solid var(--info); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); font-size: var(--text-sm); color: var(--gray-700); }
+@media (max-width: 640px) {
+  .dues-hero { grid-template-columns: 1fr; padding: var(--space-4); }
+  .dues-hero__amount { font-size: var(--text-2xl); }
+}
+
 /* ── タブ ── */
 .acct-tabs {
   display: flex; gap: var(--space-1); flex-wrap: wrap;

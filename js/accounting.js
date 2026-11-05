@@ -58,6 +58,11 @@ const Accounting = (() => {
     cancelled: { label: '取り消し', cls: 'badge-navy'    },
   };
   const PAY_METHOD = { cash: '現金', credit: 'クレジット', transfer: '振込' };
+  // 団費の理由（DB の dues_status.fee_basis）
+  const FEE_BASIS = {
+    normal: '', rest: '休団中', special_half: '特例措置（半額）', special_payback: '特例の後払い（1.5倍）',
+    override: '個別設定', exempt: '免除', none: '在籍外',
+  };
   const MEMBER_CAT = (typeof CAT_LABELS !== 'undefined') ? CAT_LABELS : {};   // config.js の区分名を正とする
   const fmtMonthJa = (ym) => { const [y, m] = String(ym).split('-'); return `${y}年${Number(m)}月`; };
   const addMonth = (ym, n) => {
@@ -609,7 +614,7 @@ const Accounting = (() => {
 
   return {
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
-    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, fmtMonthJa, addMonth,
+    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, fmtMonthJa, addMonth,
     duesBadge: (s) => {
       const d = DUES_STATUS[s] ?? { label: s, cls: '' };
       return `<span class="dues-st ${d.cls}">${escHtml(d.label)}</span>`;
