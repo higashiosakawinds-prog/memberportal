@@ -280,19 +280,20 @@ function renderHero() {
     <div class="dues-hero__stats">
       <div class="dues-hero__stat"><b class="${s?.unpaid_amount ? 'warn' : ''}">${esc(A.yen(s?.unpaid_amount ?? 0))}</b><span>未払い（先月まで・${esc(s?.unpaid_count ?? 0)}か月分）</span></div>
       <div class="dues-hero__stat"><b>${esc(A.yen(s?.refund_pending ?? 0))}</b><span>返金・キャッシュバック（受け取る前）</span></div>
-      <div class="dues-hero__stat" style="grid-column:1/-1;"><b style="font-size:var(--text-base);">${s?.first_month ? esc(A.fmtMonthJa(s.first_month)) + ' から' : '未登録'}</b><span>団費が発生している月</span></div>
     </div>`;
 }
 
 // 期間を文章で並べる: 在籍・休団の期間＋特例措置・後払い・個別設定
 function renderTimeline() {
   const items = [];
-  const rateNow = (kind, cat, from) => {
-    const m = S.months.find((x) => x.month >= from && x.kind === kind && (x.fee_basis === 'normal' || x.fee_basis === 'rest'));
+  // その期間の中で、特例・個別設定でない最初の月の団費（期間の外の月は見ない。見つからなければ金額を出さない）
+  const rateIn = (p) => {
+    const m = S.months.find((x) => x.month >= p.start_month && (!p.end_month || x.month <= p.end_month)
+      && x.kind === p.kind && (x.fee_basis === 'normal' || x.fee_basis === 'rest'));
     return m ? m.fee : null;
   };
   for (const p of S.periods) {
-    const fee = rateNow(p.kind, p.category, p.start_month);
+    const fee = rateIn(p);
     if (p.kind === 'billable') items.push({ from: p.start_month, cls: '', when: range(p.start_month, p.end_month), what: catLabel(p.category), fee: fee != null ? `月 ${A.yen(fee)}` : '' });
     else if (p.kind === 'rest') items.push({ from: p.start_month, cls: 'is-rest', when: range(p.start_month, p.end_month), what: '休団', fee: fee != null ? `月 ${A.yen(fee)}` : '',
       note: ['regular', 'regular_student'].includes(p.category) ? `休団前の区分（${catLabel(p.category)}）の1/3です` : '休団中の団費はかかりません' });
@@ -300,7 +301,8 @@ function renderTimeline() {
   }
   for (const sm of S.sms) {
     items.push({ from: sm.actual_start_month, cls: 'is-special', when: range(sm.actual_start_month, sm.actual_end_month), what: '特例措置', fee: '通常の半額',
-      note: '期間のあと、同じ月数（休団の月は数えません）だけ通常の1.5倍になります。クレジットの方は、半額との差額を現金でお返しします' });
+      note: '期間のあと、同じ月数（休団の月は数えません）だけ通常の1.5倍になります。'
+        + (S.profile?.payment_method === 'credit' ? 'カードでは通常の額が請求されるので、半額との差額を現金でお返しします' : '') });
   }
   // 後払いの月（連続する月をまとめる）
   const pay = S.months.filter((m) => m.fee_basis === 'special_payback').map((m) => m.month);
@@ -330,7 +332,7 @@ function renderPay() {
   if (pm === 'credit') {
     head = `<div class="dues-note-card">
       <p style="font-weight:700;color:var(--navy-800);">クレジットでお支払いの方は、手続きは必要ありません。</p>
-      <p style="margin-top:var(--space-2);">毎月末に会計担当者がお支払いを確認し、「支払済」にします。休団・特例措置で団費が少ない月は、差額を現金でお返しします（下の「返金を受け取る」）。</p>
+      <p style="margin-top:var(--space-2);">毎月末に会計担当者がお支払いを確認し、「支払済」にします。休団・特例措置で団費が少ない月は、差額を現金でお返しします。お返しする分があるときは、この画面に「返金を受け取る」が表示されます。</p>
       ${due.length ? `<p style="margin-top:var(--space-2);">まだ確認されていない月: ${esc(due.map((m) => A.fmtMonthJa(m.month)).join('、'))}</p>` : ''}
     </div>`;
     if (!list.length) { area.innerHTML = head; return; }
@@ -339,7 +341,7 @@ function renderPay() {
     return;
   }
   if (!list.length) {
-    area.innerHTML = '<div class="alert alert-success"><span>今お支払いが必要な月はありません。（団費の先払いはできません）</span></div>';
+    area.innerHTML = '<div class="alert alert-success"><span>今お支払いが必要な月はありません。</span></div>';
     return;
   }
   const chips = list.map((m) => {
@@ -487,7 +489,7 @@ function renderPayments() {
       ${td('日付', esc(p.received_date))}
       ${td('金額', esc(A.yen(p.amount)), 'num')}
       ${td('方法', esc(A.PAY_METHOD[p.method] ?? p.method))}
-      ${td('充てた月', months.length ? esc(months.map(A.fmtMonthJa).join('、')) : '<span class="acct-sub">（どの月にも充てていない）</span>')}
+      ${td('充てた月', months.length ? esc(months.map(A.fmtMonthJa).join('、')) : '—')}
       ${td('状態', `<span class="badge ${st.cls}">${esc(st.label)}</span>${p.reject_reason ? `<span class="acct-sub">理由: ${esc(p.reject_reason)}</span>` : ''}`)}
     </tr>`;
   }).join('');
@@ -498,6 +500,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   byId('fy-select').addEventListener('change', renderMonths);
   byId('btn-qr-close').addEventListener('click', stopPayWait);
   byId('btn-scan-close').addEventListener('click', closeScan);
+  // 背景クリック・Esc で閉じたときも、読み取り待ちとカメラを止める
+  A.onModalClose('modal-qr', () => { clearInterval(payWait); payWait = null; });
+  A.onModalClose('modal-scan', () => scanner?.stop());
   try { await loadAll(); } catch { /* 表示済み */ }
 });
 </script>

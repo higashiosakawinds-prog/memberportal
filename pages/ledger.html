@@ -43,7 +43,7 @@
     <section class="acct-panel" data-panel="submit" hidden>
       <p class="form-hint" style="margin-bottom:var(--space-4);">
         支払ったもの・受け取ったものを申請してください。複数あるときは「行を追加」でまとめて申請できます。
-        会計管理者（GM・団長・副団長・会計委員）が承認すると出納帳に記録されます。レシートは写真で付けてください。
+        <span id="submit-approver">会計管理者</span>が承認すると出納帳に記録されます。レシートは写真で付けてください。
       </p>
       <div id="rows"></div>
       <div class="flex gap-2" style="margin-bottom:var(--space-4);flex-wrap:wrap;">
@@ -52,7 +52,7 @@
       </div>
       <div class="acct-submit-bar">
         <button class="btn btn-outline btn-sm" id="btn-clear-draft" type="button">入力を消す</button>
-        <span class="acct-submit-bar__sum"><span id="sum-count">0</span>件　合計 <strong id="sum-total">¥0</strong></span>
+        <span class="acct-submit-bar__sum"><span id="sum-count">0</span>件　<strong id="sum-total">¥0</strong></span>
         <button class="btn btn-gold" id="btn-submit" type="button">まとめて申請する</button>
       </div>
     </section>
@@ -91,7 +91,7 @@
       </div>
       <div class="acct-select-bar">
         <button class="btn btn-outline btn-sm" id="pending-all" type="button">すべて選ぶ</button>
-        <span class="acct-select-bar__info"><strong id="pending-sel-count">0</strong> 件を選択中　合計 <strong id="pending-sel-total">¥0</strong></span>
+        <span class="acct-select-bar__info"><strong id="pending-sel-count">0</strong> 件を選択中　<strong id="pending-sel-total">¥0</strong></span>
         <label class="acct-select-bar__opt">口座が未指定の申請
           <select class="form-control" id="pending-account"></select></label>
         <span class="acct-select-bar__go"><button class="btn btn-gold" id="btn-approve" type="button" disabled>承認する</button></span>
@@ -141,7 +141,7 @@
         </table>
       </div>
       <div class="acct-select-bar">
-        <span class="acct-select-bar__info"><strong id="rb-sel-count">0</strong> 件を選択中　合計 <strong id="rb-sel-total">¥0</strong></span>
+        <span class="acct-select-bar__info"><strong id="rb-sel-count">0</strong> 件を選択中　<strong id="rb-sel-total">¥0</strong></span>
         <label class="acct-select-bar__opt">支払った口座 <select class="form-control" id="rb-account"></select></label>
         <label class="acct-select-bar__opt">精算日 <input type="date" class="form-control" id="rb-date"></label>
         <span class="acct-select-bar__go"><button class="btn btn-gold" id="btn-settle" type="button" disabled>精算済みにする</button></span>
@@ -186,7 +186,7 @@
 
     <!-- ═════ 設定 ═════ -->
     <section class="acct-panel" data-panel="settings" hidden>
-      <!-- 見出しは団費登録画面（dues.html「MEMBERSHIP FEE 区分・会員費」）と同じ形 -->
+      <!-- 見出しは団費管理画面の設定（dues-admin.html「MEMBERSHIP FEE」）と同じ形 -->
       <div class="acct-section fade-in">
         <div class="acct-section__head">
           <p class="page-header__eyebrow">EVENTS</p>
@@ -346,6 +346,9 @@ const findEntry = (id) => S.entries.find((x) => x.id === id);
 const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
 const amountCls = (e) => (e.type === 'income' ? 'amount-income' : e.type === 'expense' ? 'amount-expense' : '');
 const catName = (e) => (e.type === 'transfer' ? '振替' : (e.category_name ?? ''));
+// 承認待ちのまま直せる申請（DB の acct_update_pending と同じ。団費・訂正の行は直せない）
+const EDITABLE_SOURCES = ['manual', 'activity', 'score', 'instrument'];
+const canEditSource = (e) => EDITABLE_SOURCES.includes(e.source_type ?? 'manual');
 
 // ── 訂正 ──
 //   今の金額 = 元の金額 + 承認済みの訂正（金額・取り消し・打ち消し）
@@ -498,10 +501,17 @@ const pickCell = (value, why) => why
 function selectedIds(tbodyId) {
   return Array.from(byId(tbodyId).querySelectorAll('input[type="checkbox"]:checked')).map((c) => c.value);
 }
+// 合計は収入・支出・振替を分けて出す（足し合わせた額には意味が無いので）。例: 「収入 ¥5,000 ／ 支出 ¥3,000」
+function typeTotalsText(rows) {
+  const sum = { income: 0, expense: 0, transfer: 0 };
+  for (const r of rows) if (r && sum[r.type] != null) sum[r.type] += Number(r.amount) || 0;
+  const parts = ['income', 'expense', 'transfer'].filter((t) => sum[t]).map((t) => `${A.TYPE_LABEL[t]} ${A.yen(sum[t])}`);
+  return parts.length ? parts.join(' ／ ') : '¥0';
+}
 function updateSelectBar(tbodyId, countId, totalId, btnId) {
   const ids = selectedIds(tbodyId);
   byId(countId).textContent = ids.length;
-  byId(totalId).textContent = A.yen(ids.reduce((s, id) => s + (findEntry(id)?.amount ?? 0), 0));
+  byId(totalId).textContent = typeTotalsText(ids.map(findEntry));
   byId(btnId).disabled = ids.length === 0;
 }
 
@@ -531,7 +541,7 @@ function updateSum() {
   const datas = editors.map((ed) => ed.getData());
   const filled = datas.filter((d) => d.amount > 0 || d.description);
   byId('sum-count').textContent = filled.length;
-  byId('sum-total').textContent = A.yen(filled.reduce((s, d) => s + (d.type === 'transfer' ? 0 : (d.type === 'income' ? d.amount : -d.amount) || 0), 0));
+  byId('sum-total').textContent = typeTotalsText(filled);
 }
 function saveDraft() {
   try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ saved_at: Date.now(), rows: editors.map((ed) => ed.getData()) })); } catch {}
@@ -605,7 +615,7 @@ function renderMine() {
       ${e.status === 'void' ? `<span class="acct-sub">取消: ${esc(e.void_reason ?? '')}</span>` : ''}`;
     const actions = mine && pending ? `
       <button class="btn btn-sm btn-outline" type="button" data-addphoto="${esc(e.id)}">写真を追加</button>
-      <button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>
+      ${canEditSource(e) ? `<button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>` : ''}
       <button class="btn btn-sm btn-outline" type="button" data-withdraw="${esc(e.id)}">取り下げ</button>` : '';
     return `<tr class="${e.status === 'void' ? 'is-void' : ''}">
       ${td('日付', `${esc(e.entry_date)}<span class="acct-sub">${esc(A.fmtDateTime(e.created_at))} 申請</span>`)}
@@ -642,6 +652,7 @@ async function withdraw(id) {
 let editCtx = null;
 function openEdit(entry) {
   if (entry.source_type === 'correction') { toast('訂正の申請は直せません。却下してから訂正し直してください', 'error'); return; }
+  if (!canEditSource(entry)) { toast('団費の申請は直せません。却下（または取り下げ）してから、団費管理で計上し直してください', 'error'); return; }
   editCtx = { entry };
   byId('edit-hint').textContent = entry.created_by === ME ? ''
     : '他の人の申請を直すと、あなたはこの申請を承認できなくなります（別の会計管理者が承認します）。';
@@ -787,7 +798,8 @@ function renderPending() {
   const cur = accSel.value;
   accSel.innerHTML = '<option value="">（選ばない）</option>'
     + A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
-  accSel.value = cur || (A.usableAccounts().find((a) => a.kind === 'cash')?.id ?? '');
+  // 初期値は「選ばない」（口座を入れ忘れた申請が、黙って現金口座になるのを防ぐ）
+  accSel.value = cur || '';
   const list = S.entries.filter((e) => e.status === 'pending').sort((a, b) => a.entry_date.localeCompare(b.entry_date));
   const tb = byId('pending-tbody');
   if (!list.length) {
@@ -805,7 +817,7 @@ function renderPending() {
         ${td('金額', `${esc(A.TYPE_LABEL[e.type])} ${esc(A.yen(e.amount))}`, `num ${amountCls(e)}`)}
         ${td('出どころ', fundingText(e))}
         ${td('レシート', photoCell(e))}
-        ${td('', `${e.source_type === 'correction' ? '' : `<button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>`}
+        ${td('', `${!canEditSource(e) ? '' : `<button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>`}
           <button class="btn btn-sm btn-danger" type="button" data-reject="${esc(e.id)}">却下</button>`, 'acct-actions')}
       </tr>`;
     }).join('');
@@ -823,8 +835,7 @@ function togglePendingAll() {
 async function approveSelected() {
   const ids = selectedIds('pending-tbody');
   if (!ids.length) { toast('承認する申請を選んでください', 'error'); return; }
-  const total = ids.reduce((s, id) => s + (findEntry(id)?.amount ?? 0), 0);
-  if (!confirm(`${ids.length}件（合計 ${A.yen(total)}）を承認しますか？`)) return;
+  if (!confirm(`${ids.length}件（${typeTotalsText(ids.map(findEntry))}）を承認しますか？`)) return;
   const btn = byId('btn-approve'); btn.disabled = true;
   const { data, error } = await _sb.rpc('acct_approve', { p_ids: ids, p_account_id: byId('pending-account').value || null });
   btn.disabled = false;
@@ -939,11 +950,12 @@ function csvCell(v) {
 const csvNum = (n) => (n === '' || n == null ? '' : String(n));   // 金額はマイナスでも数値のまま出す
 function downloadCsv() {
   const list = lgFiltered().slice().sort((a, b) => a.entry_date.localeCompare(b.entry_date) || String(a.entry_no).localeCompare(String(b.entry_no)));
-  const head = ['管理番号', '日付', '収支', 'カテゴリ', '摘要', '購入先', '収入', '支出', '口座', '入金先(振替)', '立替者', '精算', '精算日', 'イベント',
+  // 振替は収入・支出のどちらにも入れず「振替」列に出す（支出列を合計しても振替が混ざらない）
+  const head = ['管理番号', '日付', '収支', 'カテゴリ', '摘要', '購入先', '収入', '支出', '振替', '口座', '入金先(振替)', '立替者', '精算', '精算日', 'イベント',
     '申請元', '訂正の種類', '訂正の理由', '申請者', '申請日時', '承認者', '承認日時', '状態', '取消の理由', '領収書が無い理由', '写真枚数'];
   const rows = list.map((e) => [
     e.entry_no, e.entry_date, A.TYPE_LABEL[e.type], catName(e), e.description, e.vendor,
-    { n: e.type === 'income' ? e.amount : '' }, { n: e.type !== 'income' ? e.amount : '' },
+    { n: e.type === 'income' ? e.amount : '' }, { n: e.type === 'expense' ? e.amount : '' }, { n: e.type === 'transfer' ? e.amount : '' },
     e.account_name, e.to_account_name, e.payer_name, A.REIMB[e.reimb_status]?.label ?? '', e.settled_date, e.event_name,
     `${A.SOURCE_LABEL[e.source_type] ?? e.source_type}${e.source_label ? `: ${e.source_label}` : ''}`,
     A.CORRECTION_LABEL[e.correction_kind] ?? '', e.correction_reason,
@@ -1128,6 +1140,7 @@ const intOrNull = (v) => (v === '' ? null : Math.max(0, Math.round(Number(v))));
 document.addEventListener('DOMContentLoaded', async () => {
   if (!_sb || !getSessionUser()) return;           // 未ログインは common.js が案内を出す
   document.querySelectorAll('[data-mgr]').forEach((el) => { el.hidden = !MGR; });
+  byId('submit-approver').textContent = A.managerRolesText();
 
   byId('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   byId('btn-reload').addEventListener('click', () => loadAll().then(() => toast('最新の内容にしました', 'success')).catch(() => {}));

@@ -107,6 +107,12 @@ const Accounting = (() => {
     return m >= 4 ? y : y - 1;
   };
   const isManager = () => canDo('acct_manage');
+  // 「会計管理者（GM・団長・副団長・会計委員）」の文言。役職は common.js の ROLE_PERMISSIONS から作る（直書きしない）
+  const managerRolesText = () => {
+    const roles = (typeof ROLE_PERMISSIONS !== 'undefined' && ROLE_PERMISSIONS.acct_manage) || [];
+    const names = roles.map((r) => (typeof ROLE_DEFINITIONS !== 'undefined' && ROLE_DEFINITIONS.find((d) => d.value === r)?.label) || r);
+    return names.length ? `会計管理者（${names.join('・')}）` : '会計管理者';
+  };
   const me = () => getSessionUser()?.id ?? null;
   const errMsg = (e) => (e && (e.message || e.error_description)) || '通信に失敗しました。もう一度お試しください';
   const fmtDateTime = (ts) => {
@@ -555,7 +561,7 @@ const Accounting = (() => {
           <div class="modal__body">
             <p class="acct-request-source text-muted"></p>
             <div class="acct-request-row"></div>
-            <p class="form-hint">申請は会計管理者（GM・団長・副団長・会計委員）が承認すると出納帳に記録されます。</p>
+            <p class="form-hint">申請は${esc(managerRolesText())}が承認すると出納帳に記録されます。</p>
           </div>
           <div class="modal__footer">
             <button class="btn btn-outline" type="button" data-close>キャンセル</button>
@@ -667,6 +673,19 @@ const Accounting = (() => {
     return { start, stop, get running() { return !!stream; } };
   }
 
+  // モーダルがどの方法で閉じられても（×・背景クリック・Esc）後片付けを呼ぶ。
+  // common.js は背景クリック・Esc で .open を外すだけなので、class の変化を見張る
+  function onModalClose(id, fn) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    let wasOpen = el.classList.contains('open');
+    new MutationObserver(() => {
+      const open = el.classList.contains('open');
+      if (wasOpen && !open) fn();
+      wasOpen = open;
+    }).observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+
   // ════════════════════════════════════════
   //  出納の団費の行の内訳（誰の・いつの分か）。会計管理者のみ（DB でも判定）
   // ════════════════════════════════════════
@@ -712,12 +731,12 @@ const Accounting = (() => {
   return {
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
-    parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown,
+    parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown, onModalClose,
     duesBadge: (s) => {
       const d = DUES_STATUS[s] ?? { label: s, cls: '' };
       return `<span class="dues-st ${d.cls}">${escHtml(d.label)}</span>`;
     },
-    yen, todayStr, monthOf, fiscalYearOf, fmtDateTime, errMsg, isManager, me,
+    yen, todayStr, monthOf, fiscalYearOf, fmtDateTime, errMsg, isManager, managerRolesText, me,
     statusBadge, reimbBadge, toast,
     loadMasters, loadMembers, categoryById, usableAccounts, isClosedMonth,
     get masters() { return masters; },
