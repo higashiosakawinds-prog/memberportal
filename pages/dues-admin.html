@@ -621,7 +621,7 @@ function updateBar(tbodyId, countId, totalId, btnId, amountOf) {
 function fillMonthlySelect() {
   const sel = byId('mo-month');
   if (sel.options.length) return;
-  const months = fyMonths(S.fy).filter((m) => m <= A.addMonth(CUR, 1)).reverse();
+  const months = fyMonths(S.fy).filter((m) => m <= CUR).reverse();   // 月末の確認なので今月まで（DB でも今月まで）
   sel.innerHTML = months.map((m) => `<option value="${m}">${A.fmtMonthJa(m)}${m === CUR ? '（今月）' : ''}</option>`).join('');
   if (months.length) sel.value = months.includes(CUR) ? CUR : months[0];
 }
@@ -640,7 +640,8 @@ function renderMonthly() {
   if (!rows.length) tb.innerHTML = `<tr><td colspan="5" class="acct-empty">${month ? `${esc(A.fmtMonthJa(month))}に確認が必要な人はいません` : '年度を選び直してください'}</td></tr>`;
   else tb.innerHTML = rows.map(({ m, r }) => {
     const rem = Math.max(0, r.fee - r.paid - r.reported);
-    const why = m.id === ME ? 'ご自身' : (rem <= 0 ? '確認済み' : '');
+    const why = m.id === ME ? 'ご自身'
+      : (r.paid >= r.fee ? '確認済み' : (rem <= 0 && r.reported ? '申告中（団員の詳細で処理）' : (rem <= 0 ? '確認済み' : '')));
     const basis = r.kind === 'rest' ? '休団中' : (A.FEE_BASIS[r.fee_basis] || A.MEMBER_CAT[r.category] || '');
     return `<tr class="${why ? '' : 'acct-selectable'}">
       ${pickCell(m.id, why)}
