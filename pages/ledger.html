@@ -469,10 +469,18 @@ function bindSelectable(tbodyId, onChange) {
     cb.dispatchEvent(new Event('change', { bubbles: true }));
   });
   tb.addEventListener('change', (e) => {
-    if (e.target.matches('input[type="checkbox"]')) {
-      e.target.closest('tr')?.classList.toggle('is-selected', e.target.checked);
-      onChange();
+    if (!e.target.matches('input[type="checkbox"]')) return;
+    const tr = e.target.closest('tr');
+    tr?.classList.toggle('is-selected', e.target.checked);
+    // 入れ直しの2行（打ち消しと正しい内容）は一緒に選ぶ（DB でも片方だけは承認できない）
+    const batch = tr?.dataset.batch;
+    if (batch) {
+      tb.querySelectorAll(`tr[data-batch="${CSS.escape(batch)}"] input[type="checkbox"]`).forEach((cb) => {
+        cb.checked = e.target.checked;
+        cb.closest('tr').classList.toggle('is-selected', e.target.checked);
+      });
     }
+    onChange();
   });
 }
 const pickCell = (value, why) => why
@@ -759,6 +767,10 @@ function cannotApproveReason(e) {
   if (e.created_by === ME) return 'ご自身の申請';
   if (e.last_modified_by === ME) return 'ご自身が直した申請';
   if (e.payer_id === ME) return 'ご自身の立替';
+  if (e.source_type === 'correction') {
+    const orig = findEntry(e.corrects_entry_id);
+    if (orig && [orig.created_by, orig.last_modified_by, orig.payer_id].includes(ME)) return 'ご自身が関わる記録の訂正';
+  }
   return '';
 }
 function renderPending() {
@@ -774,7 +786,9 @@ function renderPending() {
   } else {
     tb.innerHTML = list.map((e) => {
       const why = cannotApproveReason(e);
-      return `<tr class="${why ? '' : 'acct-selectable'}">
+      const pair = e.source_type === 'correction' && e.batch_id
+        && S.entries.filter((x) => x.batch_id === e.batch_id && x.status === 'pending').length > 1;
+      return `<tr class="${why ? '' : 'acct-selectable'}"${pair ? ` data-batch="${esc(e.batch_id)}"` : ''}>
         ${pickCell(e.id, why)}
         ${td('日付', `${esc(e.entry_date)}${A.isClosedMonth(e.entry_date) ? '<span class="acct-sub form-error">締め済みの月</span>' : ''}`)}
         ${td('申請者', `${esc(e.created_by_name ?? '')}<span class="acct-sub">${esc(A.fmtDateTime(e.created_at))}</span>`)}
@@ -810,7 +824,10 @@ async function approveSelected() {
   await loadAll();
 }
 async function reject(id) {
-  const reason = prompt('却下の理由を入力してください（申請者に表示されます）');
+  const e = findEntry(id);
+  const pair = e?.source_type === 'correction' && e.batch_id
+    && S.entries.filter((x) => x.batch_id === e.batch_id && x.status === 'pending').length > 1;
+  const reason = prompt(`${pair ? '「入れ直し」の2行（打ち消しと正しい内容）をまとめて却下します。\n' : ''}却下の理由を入力してください（申請者に表示されます）`);
   if (reason === null) return;
   if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
   const { error } = await _sb.rpc('acct_reject', { p_id: id, p_reason: reason.trim() });
@@ -876,7 +893,9 @@ function renderLedger() {
   if (!list.length) { tb.innerHTML = '<tr><td colspan="7" class="acct-empty">この期間の記録はありません</td></tr>'; return; }
   tb.innerHTML = list.map((e) => {
     const canCorrect = e.status === 'approved' && !(e.source_type === 'correction' && e.correction_kind !== 'replace');
-    const canVoid = e.status === 'approved' && !A.isClosedMonth(e.entry_date) && e.created_by !== ME;
+    // 訂正が付いている記録は取り消せない（DB でも止まる）。入れ直しの行の取消は2行まとめて行われる
+    const hasCorr = (S.corr[e.id] ?? []).some((c) => ['pending', 'approved'].includes(c.status));
+    const canVoid = e.status === 'approved' && !A.isClosedMonth(e.entry_date) && e.created_by !== ME && !hasCorr;
     return `<tr class="${e.status === 'void' ? 'is-void' : ''}">
       ${td('日付', esc(e.entry_date))}
       ${td('内容', `${contentCell(e)}<span class="acct-sub">${photoCell(e)}</span>${e.status === 'void' ? `<span class="acct-sub">取消: ${esc(e.void_reason ?? '')}</span>` : ''}`)}
