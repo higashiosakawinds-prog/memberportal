@@ -38,6 +38,9 @@ const Accounting = (() => {
     manual: '出納画面', activity: '活動', score: '楽譜', instrument: '備品',
     dues: '団費', correction: '訂正', import: '移行',
   };
+  const CORRECTION_LABEL = {
+    amount: '金額の訂正', cancel: '取り消し', reverse: '入れ直し（打ち消し）', replace: '入れ直し（新しい内容）',
+  };
   const MAX_FILES_PER_ROW = 10;
   const MAX_PDF_BYTES = 5 * 1024 * 1024;
   const IMAGE_LONG_SIDE = 1600;
@@ -50,7 +53,10 @@ const Accounting = (() => {
   // common.js の showToast は HTML として差し込むので、必ずエスケープしてから渡す
   // （DB のエラー文には利用者が入力した摘要が入ることがある）
   const toast = (message, type) => showToast(escHtml(message), type);
-  const yen = (n) => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  const yen = (n) => {
+    const v = Number(n || 0);
+    return (v < 0 ? '−¥' : '¥') + Math.abs(v).toLocaleString('ja-JP');
+  };
   const todayStr = () => {
     const d = new Date();
     d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -575,7 +581,7 @@ const Accounting = (() => {
   }
 
   return {
-    STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL,
+    STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     yen, todayStr, monthOf, fiscalYearOf, fmtDateTime, errMsg, isManager, me,
     statusBadge, reimbBadge, toast,
     loadMasters, loadMembers, categoryById, usableAccounts, isClosedMonth,
