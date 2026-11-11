@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR 読み取り — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <link rel="stylesheet" href="../css/equipment.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">EQUIPMENT</p>
+        <h1 class="page-header__title">QR 読み取り</h1>
+      </div>
+    </div>
+
+    <div class="acct-tabs" id="mode-tabs">
+      <button class="acct-tab active" data-mode="move">移動</button>
+      <button class="acct-tab" data-mode="inventory" id="tab-inventory" hidden>棚卸し</button>
+    </div>
+
+    <!-- 進み具合 -->
+    <div class="eq-steps" id="steps"></div>
+
+    <div id="prompt" class="eq-prompt"></div>
+
+    <!-- 返却のチェック（誓約書の QR を移動元にしたとき） -->
+    <div id="return-check" class="card" hidden style="max-width:720px;margin-bottom:var(--space-4);">
+      <div class="card__body">
+        <h2 class="acct-section__title" style="margin-bottom:var(--space-2);">返却のチェック</h2>
+        <p class="form-hint">誓約書（借りた人の印刷データまたはスクリーンショット）の内容を確かめながら、借りた人がメンテナンスをして、その証明（領収書など）を見せたかを確認してください。備品の状態（第4条）も一緒に確認し、不備があればメモに書いてください。</p>
+        <div id="rc-loan"></div>
+        <label class="eq-check"><input type="checkbox" id="rc-maint"> 返却の前にメンテナンス（清掃・調整など）が行われた</label>
+        <label class="eq-check"><input type="checkbox" id="rc-proof"> メンテナンスをしたことを証明する領収書などを確認した</label>
+        <div class="form-group">
+          <label class="form-label" for="rc-note">メモ（どちらかがないときは理由を必ず書く・破損の有無など）</label>
+          <textarea id="rc-note" class="form-control" rows="2" maxlength="500"></textarea>
+        </div>
+        <button class="btn btn-primary" id="btn-rc-save">確認したので備品の読み取りへ進む</button>
+      </div>
+    </div>
+
+    <!-- 貸し出す備品（移動先が誓約書のとき） -->
+    <div id="loan-items" class="card" hidden style="max-width:720px;margin-bottom:var(--space-4);">
+      <div class="card__body">
+        <h2 class="acct-section__title" id="li-title" style="margin-bottom:var(--space-2);"></h2>
+        <ul class="eq-checklist" id="li-list"></ul>
+      </div>
+    </div>
+
+    <!-- カメラ -->
+    <div id="camera-area">
+      <div class="eq-camera">
+        <video id="video" playsinline muted></video>
+        <div class="eq-camera__frame"></div>
+        <div class="eq-camera__off" id="camera-off">
+          <div>
+            <p style="margin-bottom:var(--space-3);">カメラで QR を読み取ります</p>
+            <button class="btn btn-gold" id="btn-camera">カメラを起動</button>
+          </div>
+        </div>
+      </div>
+      <canvas id="canvas" hidden></canvas>
+      <form class="eq-manual" id="manual-form" autocomplete="off">
+        <input class="form-control" id="manual-code" maxlength="20" placeholder="QR の下の8文字を入力">
+        <button class="btn btn-outline" type="submit">読む</button>
+      </form>
+    </div>
+
+    <div id="flash"></div>
+
+    <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-3);">
+      <button class="btn btn-primary" id="btn-finish" hidden>完了</button>
+      <button class="btn btn-outline" id="btn-restart">最初からやり直す</button>
+    </div>
+
+    <!-- 読んだ備品 -->
+    <div id="result-area" hidden style="margin-top:var(--space-5);">
+      <h2 class="acct-section__title" id="result-title"></h2>
+      <ul class="eq-results" id="results"></ul>
+    </div>
+
+    <!-- 棚卸しの結果 -->
+    <div id="inv-report" hidden style="margin-top:var(--space-5);max-width:820px;"></div>
+
+    <!-- 完了 -->
+    <div id="done-area" hidden class="card" style="max-width:720px;margin-top:var(--space-5);">
+      <div class="card__body" id="done-body"></div>
+    </div>
+
+  </main>
+</div>
+
+<!-- 所在のずれの確認 -->
+<div class="modal-overlay" id="modal-mismatch">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal__header"><h2 class="modal__title">所在が違います</h2></div>
+    <div class="modal__body">
+      <div class="alert alert-warning" id="mm-text"></div>
+      <p class="form-hint">前回の読み取り忘れなどが考えられます。このまま移動すると「所在のずれ」の印をつけて記録し、備品委員が後で確認します。</p>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline" id="btn-mm-cancel">やめる（記録しない）</button>
+      <button class="btn btn-primary" id="btn-mm-go">このまま移動する</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/equipment.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  QR 読み取り（全団員）
+//    移動: 移動元 → 移動先 → 備品（自動で続けて読む。エラーのときは止まる）→ 完了
+//    棚卸し（備品管理者）: 場所 → その場の備品を続けて読む → 結果を見て所在を直す
+//    判定はすべて DB（eq_start_move / eq_scan_item など）。画面は結果を出すだけ
+// ════════════════════════════════════════════════════════════
+const E = Equipment;
+const esc = E.esc;
+const byId = E.byId;
+
+const S = {
+  mode: 'move',
+  step: 'from',            // from → to → (return) → items → done ／ 棚卸し: place → items → report → done
+  from: null, to: null,    // eq_resolve の結果（場所）
+  fromCode: '', toCode: '',
+  session: null, fromLoan: null, toLoan: null,
+  results: [],             // { move_id, instrument, mismatch, cancelled }
+  inv: { here: 0, elsewhere: 0, scanned: [] },
+  pendingMismatch: null,   // { code, instrument }
+};
+let scanner = null;
+
+// ── 表示 ──
+function placeName(p) {
+  if (!p) return '';
+  return `${p.name}（${E.PLACE_KIND[p.kind] ?? ''}）`;
+}
+function flash(kind, html, { resumeButton = false } = {}) {
+  byId('flash').innerHTML = html
+    ? `<div class="eq-flash eq-flash--${kind}">${html}${resumeButton ? '<div><button class="btn btn-sm btn-outline" id="btn-resume">読み取りを続ける</button></div>' : ''}</div>`
+    : '';
+  if (resumeButton) byId('btn-resume').addEventListener('click', () => { flash('', ''); scanner?.resume(); });
+}
+function error(message) {
+  E.beep(false);
+  scanner?.pause();
+  flash('ng', esc(message), { resumeButton: true });
+}
+
+function renderSteps() {
+  const st = S.step;
+  let steps;
+  if (S.mode === 'move') {
+    steps = [
+      { no: '① 移動元', val: S.from ? placeName(S.from.place) : '—', cur: st === 'from', done: !!S.from },
+      { no: '② 移動先', val: S.to ? placeName(S.to.place) : '—', cur: st === 'to', done: !!S.to },
+      { no: '③ 備品', val: `${S.results.filter((r) => !r.cancelled).length} 件`, cur: st === 'items' || st === 'return', done: st === 'done' },
+    ];
+  } else {
+    steps = [
+      { no: '① 棚卸しする場所', val: S.from ? placeName(S.from.place) : '—', cur: st === 'place', done: !!S.from },
+      { no: '② その場の備品', val: `${S.inv.scanned.length} 件`, cur: st === 'items', done: st === 'report' || st === 'done' },
+      { no: '③ 結果', val: st === 'done' ? '反映済み' : '—', cur: st === 'report', done: st === 'done' },
+    ];
+  }
+  byId('steps').innerHTML = steps.map((x) => `
+    <div class="eq-step${x.cur ? ' is-current' : ''}${x.done ? ' is-done' : ''}">
+      <div class="eq-step__no">${esc(x.no)}</div><div class="eq-step__val">${esc(x.val)}</div>
+    </div>`).join('');
+
+  const prompts = {
+    from: '移動元（今ある場所）の QR を読んでください',
+    to: '移動先（運ぶ先）の QR を読んでください',
+    return: '返却のチェックをしてください',
+    items: S.mode === 'move' ? '備品の QR を続けて読んでください（自動で記録されます）' : 'この場所にある備品の QR を続けて読んでください',
+    place: '棚卸しする場所（保管先・練習場所・車両）の QR を読んでください',
+    report: '結果を確かめて、所在を直すものを選んでください',
+    done: '',
+  };
+  byId('prompt').textContent = prompts[st] ?? '';
+  const scanning = ['from', 'to', 'items', 'place'].includes(st);
+  byId('camera-area').hidden = !scanning;
+  byId('btn-finish').hidden = st !== 'items';
+  byId('btn-finish').textContent = S.mode === 'move' ? '完了' : '読み終わったので結果を見る';
+  byId('return-check').hidden = st !== 'return';
+  if (!scanning) scanner?.stop();
+}
+
+function renderResults() {
+  const area = byId('result-area');
+  if (S.mode === 'move') {
+    area.hidden = !S.results.length;
+    byId('result-title').textContent = `読んだ備品（${S.results.filter((r) => !r.cancelled).length} 件）`;
+    byId('results').innerHTML = S.results.map((r, i) => `
+      <li class="${r.cancelled ? 'is-cancelled' : ''}">
+        ${E.typeDot(r.instrument.ownership_type)}
+        <div class="eq-results__main">
+          <strong>${esc(r.instrument.name)}</strong> <span class="eq-num">${esc(r.instrument.number)}</span>
+          ${r.mismatch ? '<span class="eq-mismatch">所在のずれ</span>' : ''}
+        </div>
+        ${r.cancelled ? '<span class="acct-sub">取り消し</span>' : `<button class="btn btn-sm btn-outline" data-cancel="${i}">取り消す</button>`}
+      </li>`).join('');
+  } else {
+    area.hidden = !S.inv.scanned.length;
+    byId('result-title').textContent = `読んだ備品（${S.inv.scanned.length} 件。ここにあるはず ${S.inv.here} ／ 別の場所のはず ${S.inv.elsewhere}）`;
+    byId('results').innerHTML = S.inv.scanned.map((r) => `
+      <li>${E.typeDot(r.instrument.ownership_type)}
+        <div class="eq-results__main"><strong>${esc(r.instrument.name)}</strong> <span class="eq-num">${esc(r.instrument.number)}</span>
+        ${r.result === 'elsewhere' ? `<span class="eq-mismatch">記録では ${esc(where(r.instrument))}</span>` : ''}</div>
+      </li>`).join('');
+  }
+  renderSteps();
+}
+
+function where(ins) {
+  if (ins.location_lost) return '所在不明';
+  if (!ins.current_place) return '所在未設定';
+  return ins.current_place.name;
+}
+
+function renderLoanItems() {
+  const loan = S.toLoan ?? S.fromLoan;
+  const box = byId('loan-items');
+  if (!loan || S.step !== 'items') { box.hidden = true; return; }
+  box.hidden = false;
+  const lending = !!S.toLoan;
+  byId('li-title').textContent = lending ? `この貸出で貸し出す備品（No.${loan.loan_no}）` : `この貸出で返却する備品（No.${loan.loan_no}）`;
+  byId('li-list').innerHTML = loan.items.map((it) => {
+    const done = lending ? !!it.lent_at : !!it.returned_at;
+    const out = !lending && !it.lent_at;
+    return `<li class="${done ? 'is-done' : ''}">${esc(it.name)} <span class="eq-num">${esc(it.number)}</span>${out ? ' <span class="acct-sub">（貸し出していない）</span>' : ''}</li>`;
+  }).join('');
+}
+
+// ── 読み取りの処理 ──
+async function onCode(raw) {
+  const code = String(raw).trim();
+  flash('', '');
+  try {
+    if (S.mode === 'move') {
+      if (S.step === 'from') return await readFrom(code);
+      if (S.step === 'to') return await readTo(code);
+      if (S.step === 'items') return await readItem(code, false);
+    } else {
+      if (S.step === 'place') return await readInvPlace(code);
+      if (S.step === 'items') return await readInvItem(code);
+    }
+  } catch (e) {
+    error(E.errMsg(e));
+  }
+}
+
+async function resolve(code) {
+  const { data, error: err } = await _sb.rpc('eq_resolve', { p_code: code });
+  if (err) throw err;
+  return data;
+}
+
+async function readFrom(code) {
+  const r = await resolve(code);
+  if (r.kind === 'D') return error('移動元は場所（車両・保管先・練習場所・貸出先）の QR です。備品の QR はあとで読みます');
+  if (!r.place) return error('この QR はまだ何にもひもづいていません（備品委員が「備品管理 → QR コード管理」でひもづけます）');
+  S.from = r; S.fromCode = code; S.step = 'to';
+  E.beep(true);
+  flash('ok', `移動元: ${esc(placeName(r.place))}`);
+  renderSteps();
+}
+
+async function readTo(code) {
+  const r = await resolve(code);
+  if (r.kind === 'D') return error('移動先は場所（車両・保管先・練習場所・貸出先）の QR です。備品の QR は移動先のあとに読みます');
+  if (!r.place) return error('この QR はまだ何にもひもづいていません（備品委員が「備品管理 → QR コード管理」でひもづけます）');
+  if (r.place.id === S.from.place.id) return error('移動元と移動先が同じです。移動先の QR を読んでください');
+  const { data, error: err } = await _sb.rpc('eq_start_move', { p_from: S.fromCode, p_to: code });
+  if (err) throw err;
+  S.to = r; S.toCode = code;
+  S.session = data.session_id;
+  S.fromLoan = data.from_loan; S.toLoan = data.to_loan;
+  E.beep(true);
+  if (S.fromLoan) {
+    S.step = 'return';
+    renderReturnCheck();
+    flash('ok', `${esc(placeName(S.from.place))} → ${esc(placeName(S.to.place))}`);
+  } else {
+    S.step = 'items';
+    flash('ok', `${esc(placeName(S.from.place))} → ${esc(placeName(S.to.place))}。備品の QR を続けて読んでください`);
+  }
+  renderSteps();
+  renderLoanItems();
+}
+
+async function readItem(code, force) {
+  const { data, error: err } = await _sb.rpc('eq_scan_item', {
+    p_session: S.session, p_code: code, p_force: force, p_client_at: new Date().toISOString(),
+  });
+  if (err) throw err;
+  const ins = data.instrument;
+  if (data.result === 'duplicate') {
+    flash('warn', `「${esc(ins.name)}」はもう読んでいます`);
+    return;
+  }
+  if (data.result === 'mismatch') {
+    E.beep(false);
+    scanner?.pause();
+    S.pendingMismatch = { code, instrument: ins };
+    const last = ins.last_moved_at ? `（最後: ${ins.last_moved_by_name ?? '—'}さん ${E.fmtDateTime(ins.last_moved_at)}）` : '';
+    byId('mm-text').innerHTML = ins.location_lost
+      ? `「${esc(ins.name)}」は棚卸しで<strong>所在不明</strong>になっていた備品です${esc(last)}。`
+      : `「${esc(ins.name)}」は <strong>${esc(where(ins))}</strong> にあるはずです${esc(last)}。<br>移動元「${esc(S.from.place.name)}」とは違います。`;
+    openModal('modal-mismatch');
+    return;
+  }
+  E.beep(true);
+  S.results.unshift({ move_id: data.move_id, instrument: ins, mismatch: data.mismatch, cancelled: false });
+  if (S.toLoan) S.toLoan.items.forEach((it) => { if (it.instrument_id === ins.id) it.lent_at = new Date().toISOString(); });
+  if (S.fromLoan) S.fromLoan.items.forEach((it) => { if (it.instrument_id === ins.id) it.returned_at = new Date().toISOString(); });
+  flash('ok', `記録しました: ${esc(ins.name)}${data.loan_returned ? '<br>この貸出の備品がすべて返却されました（返却済み）' : ''}`);
+  renderResults();
+  renderLoanItems();
+}
+
+function renderReturnCheck() {
+  const l = S.fromLoan;
+  byId('rc-loan').innerHTML = `
+    <dl class="eq-detail" style="margin:var(--space-3) 0;">
+      <dt>貸出番号</dt><dd>No.${esc(l.loan_no)}</dd>
+      <dt>借りた人</dt><dd>${esc(l.borrower_name)}${l.signer_name ? `（誓約: ${esc(l.signer_org ?? '')} ${esc(l.signer_name)}・${esc(l.signer_phone ?? '')}）` : ''}</dd>
+      <dt>理由</dt><dd>${esc(l.reason)}</dd>
+      <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${esc(E.fmtDate(l.due_date))}</dd>
+      <dt>備品</dt><dd>${l.items.map((it) => `${esc(it.name)} <span class="eq-num">${esc(it.number)}</span>${it.returned_at ? '（返却済み）' : ''}`).join('<br>')}</dd>
+      <dt>誓約の内容</dt><dd>第4条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第5条: 破損・紛失などの対処と費用は借用者が負担${l.agree_repair ? '（同意済み）' : ''}<br>第6条: 返却前にメンテナンスを行う${l.agree_maintenance ? '（同意済み）' : ''}<br>第7条: メンテナンスの証明（領収書など）を提示する<br>第9条: 不備があれば再メンテナンス（費用は借用者）</dd>
+    </dl>`;
+  byId('rc-maint').checked = l.return_maintenance === true;
+  byId('rc-proof').checked = l.return_proof === true;
+  byId('rc-note').value = l.return_note ?? '';
+}
+
+async function saveReturnCheck() {
+  const btn = byId('btn-rc-save');
+  btn.disabled = true;
+  try {
+    const { data, error: err } = await _sb.rpc('eq_loan_return_check', {
+      p_session: S.session, p_maintenance: byId('rc-maint').checked, p_proof: byId('rc-proof').checked,
+      p_note: byId('rc-note').value,
+    });
+    if (err) throw err;
+    S.fromLoan = data;
+    S.step = 'items';
+    flash('ok', '返却のチェックを記録しました。返ってきた備品の QR を続けて読んでください');
+    renderSteps();
+    renderLoanItems();
+    await scanner.start();
+  } catch (e) {
+    E.toast(E.errMsg(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function cancelResult(i) {
+  const r = S.results[i];
+  if (!r || r.cancelled) return;
+  if (!confirm(`「${r.instrument.name}」の記録を取り消します。よろしいですか？`)) return;
+  const { error: err } = await _sb.rpc('eq_cancel_move', { p_move: r.move_id });
+  if (err) { E.toast(E.errMsg(err), 'error'); return; }
+  r.cancelled = true;
+  if (S.toLoan) S.toLoan.items.forEach((it) => { if (it.instrument_id === r.instrument.id) it.lent_at = null; });
+  if (S.fromLoan) S.fromLoan.items.forEach((it) => { if (it.instrument_id === r.instrument.id) it.returned_at = null; });
+  E.toast('取り消しました', 'success');
+  renderResults();
+  renderLoanItems();
+}
+
+async function finishMove() {
+  scanner?.stop();
+  let summary = { moved: 0, mismatch: 0 };
+  try {
+    const { data, error: err } = await _sb.rpc('eq_finish_session', { p_session: S.session });
+    if (err) throw err;
+    summary = data;
+  } catch (e) {
+    E.toast(`完了の記録に失敗しました（読んだ分は記録されています）: ${E.errMsg(e)}`, 'error');
+  }
+  S.step = 'done';
+  renderSteps();
+  byId('loan-items').hidden = true;
+  const items = S.results.filter((r) => !r.cancelled);
+  byId('done-area').hidden = false;
+  byId('done-body').innerHTML = `
+    <h2 class="acct-section__title">完了しました</h2>
+    <p style="margin:var(--space-3) 0;"><strong>${esc(placeName(S.from.place))}</strong> → <strong>${esc(placeName(S.to.place))}</strong></p>
+    <p><span class="eq-count">${esc(summary.moved)}</span> 件の備品を記録しました${summary.mismatch ? `（うち所在のずれ ${esc(summary.mismatch)} 件）` : ''}。</p>
+    <ul class="eq-checklist">${items.map((r) => `<li>${esc(r.instrument.name)} <span class="eq-num">${esc(r.instrument.number)}</span></li>`).join('')}</ul>
+    <button class="btn btn-primary" id="btn-again">続けて別の移動を読む</button>`;
+  byId('btn-again').addEventListener('click', reset);
+  flash('', '');
+}
+
+// ── 棚卸し ──
+async function readInvPlace(code) {
+  const r = await resolve(code);
+  if (r.kind === 'D') return error('先に棚卸しする場所（保管先・練習場所・車両）の QR を読んでください');
+  const { data, error: err } = await _sb.rpc('eq_start_inventory', { p_place: code });
+  if (err) throw err;
+  S.from = r; S.session = data.session_id; S.step = 'items';
+  E.beep(true);
+  flash('ok', `${esc(placeName(r.place))} の棚卸しを始めます（記録では ${esc(data.expected)} 件あるはずです）`);
+  renderSteps();
+}
+
+async function readInvItem(code) {
+  const { data, error: err } = await _sb.rpc('eq_inventory_scan', { p_session: S.session, p_code: code });
+  if (err) throw err;
+  const ins = data.instrument;
+  if (data.result === 'duplicate') { flash('warn', `「${esc(ins.name)}」はもう読んでいます`); return; }
+  E.beep(data.result === 'here');
+  S.inv.scanned.unshift({ instrument: ins, result: data.result });
+  if (data.result === 'here') S.inv.here += 1; else S.inv.elsewhere += 1;
+  flash(data.result === 'here' ? 'ok' : 'warn', data.result === 'here'
+    ? `ここにあるはずの備品です: ${esc(ins.name)}`
+    : `記録では別の場所です: ${esc(ins.name)}（記録: ${esc(where(ins))}）`);
+  renderResults();
+}
+
+async function showInvReport() {
+  scanner?.stop();
+  const { data, error: err } = await _sb.rpc('eq_inventory_report', { p_session: S.session });
+  if (err) { E.toast(E.errMsg(err), 'error'); return; }
+  S.step = 'report';
+  renderSteps();
+  byId('result-area').hidden = true;
+  const row = (ins, name, checked, note) => `
+    <label class="eq-check">
+      <input type="checkbox" name="${name}" value="${esc(ins.id)}"${checked ? ' checked' : ''}${ins.current_place?.kind === 'loan' ? ' disabled' : ''}>
+      <span>${E.typeDot(ins.ownership_type)}<strong>${esc(ins.name)}</strong> <span class="eq-num">${esc(ins.number)}</span>
+      <span class="acct-sub">${esc(note(ins))}</span></span>
+    </label>`;
+  const box = byId('inv-report');
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="acct-section">
+      <h2 class="acct-section__title">ここにあるはずなのに読まれていない（${data.missing.length} 件）</h2>
+      <p class="form-hint">見つからなかったものに印をつけると「所在不明」になります。あとで見つかったら、読み取りで所在が直ります。</p>
+      ${data.missing.map((x) => row(x, 'missing', false, () => (x.last_moved_at ? `最後: ${x.last_moved_by_name ?? '—'}さん ${E.fmtDateTime(x.last_moved_at)}` : ''))).join('') || '<p class="acct-empty">ありません</p>'}
+    </div>
+    <div class="acct-section">
+      <h2 class="acct-section__title">記録では別の場所なのに、ここで読まれた（${data.elsewhere.length} 件）</h2>
+      <p class="form-hint">印をつけたものは、所在を「${esc(data.place.name)}」に直します（所在のずれとして記録されます）。貸出中のものは返却の読み取りで直してください。</p>
+      ${data.elsewhere.map((x) => row(x, 'found', x.current_place?.kind !== 'loan', () => `記録: ${where(x)}`)).join('') || '<p class="acct-empty">ありません</p>'}
+    </div>
+    <div class="acct-section">
+      <h2 class="acct-section__title">記録どおりここにあった（${data.here.length} 件）</h2>
+      <ul class="eq-checklist">${data.here.map((x) => `<li class="is-done">${esc(x.name)} <span class="eq-num">${esc(x.number)}</span></li>`).join('') || '<li>ありません</li>'}</ul>
+    </div>
+    <button class="btn btn-primary" id="btn-inv-apply">反映して完了</button>
+    <button class="btn btn-outline" id="btn-inv-back">読み取りに戻る</button>`;
+  byId('btn-inv-apply').addEventListener('click', applyInventory);
+  byId('btn-inv-back').addEventListener('click', async () => {
+    box.hidden = true; S.step = 'items'; renderResults(); await scanner.start();
+  });
+}
+
+async function applyInventory() {
+  const pick = (name) => [...document.querySelectorAll(`#inv-report input[name="${name}"]:checked`)].map((x) => x.value);
+  const found = pick('found'), missing = pick('missing');
+  if (!confirm(`所在を直す: ${found.length} 件／所在不明にする: ${missing.length} 件\n反映して棚卸しを完了します。よろしいですか？`)) return;
+  const btn = byId('btn-inv-apply');
+  btn.disabled = true;
+  try {
+    const { data, error: err } = await _sb.rpc('eq_inventory_apply', { p_session: S.session, p_found: found, p_missing: missing });
+    if (err) throw err;
+    S.step = 'done';
+    renderSteps();
+    byId('inv-report').hidden = true;
+    byId('done-area').hidden = false;
+    byId('done-body').innerHTML = `
+      <h2 class="acct-section__title">棚卸しを完了しました</h2>
+      <p style="margin:var(--space-3) 0;">${esc(placeName(S.from.place))}: 所在を直した ${esc(data.found)} 件／所在不明にした ${esc(data.missing)} 件</p>
+      <button class="btn btn-primary" id="btn-again">別の場所を棚卸しする</button>`;
+    byId('btn-again').addEventListener('click', reset);
+  } catch (e) {
+    E.toast(E.errMsg(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── 最初から ──
+function reset() {
+  scanner?.stop();
+  Object.assign(S, {
+    step: S.mode === 'move' ? 'from' : 'place', from: null, to: null, fromCode: '', toCode: '',
+    session: null, fromLoan: null, toLoan: null, results: [], inv: { here: 0, elsewhere: 0, scanned: [] }, pendingMismatch: null,
+  });
+  ['done-area', 'inv-report', 'result-area', 'loan-items'].forEach((id) => { byId(id).hidden = true; });
+  flash('', '');
+  renderSteps();
+  renderResults();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  E.renderWorkNav('eq-scan');   // 備品管理の作業の切り替え（画面の上）
+  if (!_sb || !getSessionUser()) return;
+  if (E.isManager()) byId('tab-inventory').hidden = false;
+
+  scanner = E.createScanner({
+    video: byId('video'), canvas: byId('canvas'), onCode,
+    onState: (on) => { byId('camera-off').hidden = on; },
+  });
+  byId('btn-camera').addEventListener('click', () => scanner.start());
+  byId('manual-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const v = byId('manual-code').value.trim();
+    if (!v) return;
+    byId('manual-code').value = '';
+    await onCode(v);
+  });
+  byId('btn-finish').addEventListener('click', () => (S.mode === 'move' ? finishMove() : showInvReport()));
+  byId('btn-restart').addEventListener('click', () => {
+    if (S.results.length && S.step !== 'done' && !confirm('読み取りをやり直します（記録済みの備品はそのまま残ります）。よろしいですか？')) return;
+    if (S.session && S.mode === 'move' && S.step !== 'done') _sb.rpc('eq_finish_session', { p_session: S.session });
+    reset();
+  });
+  byId('btn-rc-save').addEventListener('click', saveReturnCheck);
+  byId('results').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-cancel]');
+    if (b) cancelResult(Number(b.dataset.cancel));
+  });
+  byId('mode-tabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-mode]');
+    if (!b || b.dataset.mode === S.mode) return;
+    if (S.session && !['done', 'from', 'place'].includes(S.step) && !confirm('今の読み取りを終えて切り替えます。よろしいですか？')) return;
+    document.querySelectorAll('#mode-tabs .acct-tab').forEach((x) => x.classList.toggle('active', x === b));
+    S.mode = b.dataset.mode;
+    reset();
+  });
+
+  // 所在のずれ
+  byId('btn-mm-go').addEventListener('click', async () => {
+    const p = S.pendingMismatch;
+    S.pendingMismatch = null;
+    closeModal('modal-mismatch');
+    if (!p) return;
+    try { await readItem(p.code, true); } catch (e) { error(E.errMsg(e)); return; }
+    scanner?.resume();
+  });
+  byId('btn-mm-cancel').addEventListener('click', () => closeModal('modal-mismatch'));
+  E.onModalClose('modal-mismatch', () => {
+    if (S.pendingMismatch) {
+      flash('warn', `「${esc(S.pendingMismatch.instrument.name)}」は記録しませんでした`);
+      S.pendingMismatch = null;
+    }
+    if (S.step === 'items' && !byId('flash').querySelector('.eq-flash--ng')) scanner?.resume();
+  });
+  window.addEventListener('pagehide', () => scanner?.stop());
+
+  reset();
+});
+</script>
+</body>
+</html>

@@ -42,8 +42,8 @@
     const t = Number(localStorage.getItem(DISMISS_KEY) || 0);
     return Date.now() - t < 14 * 24 * 60 * 60 * 1000; // 14日間は再表示しない
   };
-  // ログイン画面・登録画面では出さない
-  const isAuthPage = p.includes('/pages/auth/');
+  // ログイン画面・登録画面・誓約書の入力（団外の人が使う）では出さない
+  const isAuthPage = p.includes('/pages/auth/') || p.endsWith('/pledge-form.html');
 
   let deferredPrompt = null;
 

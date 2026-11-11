@@ -9,7 +9,6 @@ PAGES=(
   "dues:団費収入:DUES:ACCOUNTING"
   "instruments:楽器一覧:INSTRUMENTS:INSTRUMENTS"
   "instrument-lending:楽器貸出管理:LENDING:INSTRUMENTS"
-  "qrcode:QRコード印刷:QR CODE:INSTRUMENTS"
   "contact:連絡網:CONTACT:COMMUNICATION"
   "requests:団員申請:REQUESTS:COMMUNICATION"
   "members:団員一覧:MEMBERS:MAIN"

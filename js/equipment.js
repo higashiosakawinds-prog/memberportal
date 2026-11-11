@@ -1,0 +1,295 @@
+/**
+ * equipment.js — 備品管理（QR・v2.00）の共通モジュール
+ *
+ *   備品一覧・QR 読み取り・移動履歴・貸出（誓約書）・場所/QR 管理で共通に使う。
+ *   読み込み順: supabase.js → config.js → common.js → equipment.js
+ *   スタイル:   css/accounting.css（表・タブ）＋ css/equipment.css
+ *
+ *   ■ QR の中身は ID だけ: 'HEQ1:<種別>:<8文字>'
+ *     種別 B 車両 / C 保管先 / D 備品 / E 練習場所 / F 貸出先（誓約書）
+ *     名前などは DB が持つ。ラベルには ID も文字で印刷し、カメラが使えないときは手入力できる
+ *
+ *   ■ 権限について
+ *     画面の出し分けは canDo('eq_manage') / canDo('eq_vehicle') で行うが、
+ *     実際の権限は DB（RLS・RPC）で判定している。エラー文は DB 側で日本語にしてある。
+ *
+ *   ※ QR を読むカメラ処理は accounting.js にも似たものがある。会計と並行して作っている間は
+ *     会計を壊さないよう共通化せず、2.00 のリリース後にまとめる（受け入れ済みリスクに記録）
+ */
+const Equipment = (() => {
+  'use strict';
+
+  const QR_PREFIX = 'HEQ1';
+  const CATEGORY = {
+    '01': 'フルート・ピッコロ', '02': 'ダブルリード', '03': 'クラリネット', '04': 'サックス',
+    '05': 'トランペット・コルネット', '06': 'ホルン', '07': 'トロンボーン', '08': 'ユーフォ',
+    '09': 'チューバ・スーザフォン', '10': '弦楽器', '11': 'パーカッション', '12': 'その他', '50': '備品',
+  };
+  // 管理元 → 備品のタイプ（設計メモ 3.3）。色はラベルの太枠の色
+  const OWNERSHIP = {
+    '2': { type: '①', label: '個人所有（運搬）', color: '#2e9e4f', fixed: false },
+    '1': { type: '②', label: '外部から借用',     color: '#f08a00', fixed: true },
+    '0': { type: '③', label: '団所有',           color: '#ffffff', fixed: true },
+  };
+  const CONDITION = {
+    active:   { label: '使用中', cls: 'badge-success' },
+    repair:   { label: '修理中', cls: 'badge-danger' },
+    disposed: { label: '廃棄',   cls: 'badge-navy' },
+    returned: { label: '返却済', cls: 'badge-navy' },
+  };
+  const PLACE_KIND = { vehicle: '車両', storage: '保管先', venue: '練習場所', loan: '貸出先' };
+  const QR_KIND = { B: '車両', C: '保管先', D: '備品', E: '練習場所', F: '貸出先' };
+  const PLACE_QR_KIND = { vehicle: 'B', storage: 'C', venue: 'E', loan: 'F' };
+  const LOAN_STATUS = {
+    waiting:   { label: '誓約書の入力待ち', cls: 'badge-warning' },
+    submitted: { label: '提出済み（承認待ち）', cls: 'badge-danger' },
+    active:    { label: '貸出中',           cls: 'badge-gold' },
+    returned:  { label: '返却済み',         cls: 'badge-success' },
+    cancelled: { label: '取り消し',         cls: 'badge-navy' },
+  };
+
+  const esc = (v) => escHtml(v);
+  const toast = (message, type) => showToast(escHtml(message), type);
+  const errMsg = (e) => (e && (e.message || e.error_description)) || '通信に失敗しました。もう一度お試しください';
+  const me = () => getSessionUser()?.id ?? null;
+  const isManager = () => canDo('eq_manage');
+  const canVehicle = () => canDo('eq_vehicle');
+  const byId = (id) => document.getElementById(id);
+
+  const pad = (n) => String(n).padStart(2, '0');
+  function fmtDateTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function fmtDate(v) {
+    if (!v) return '—';
+    const d = new Date(String(v).length === 10 ? `${v}T00:00:00` : v);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+  }
+  const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const memberName = (p) => (p ? `${p.last_name ?? ''} ${p.first_name ?? ''}`.trim() : '');
+
+  const qrText = (kind, id) => `${QR_PREFIX}:${kind}:${id}`;
+
+  // 備品のタイプの色の丸（一覧用）
+  function typeDot(ownership) {
+    const o = OWNERSHIP[ownership];
+    if (!o) return '';
+    return `<span class="eq-dot" style="background:${o.color}" title="${esc(`${o.type} ${o.label}`)}"></span>`;
+  }
+  // 備品番号（背景にタイプの色。一覧で使う）
+  const NUM_TEXT = { '2': '#ffffff', '1': '#3d2400', '0': '#1a2e4a' };
+  function numChip(ownership, number) {
+    const o = OWNERSHIP[ownership];
+    const bg = o?.color ?? '#ffffff';
+    return `<span class="eq-numchip" style="background:${bg};color:${NUM_TEXT[ownership] ?? '#1a2e4a'}" title="${esc(o ? `${o.type} ${o.label}` : '')}">${esc(number)}</span>`;
+  }
+  function typeLabel(ownership) {
+    const o = OWNERSHIP[ownership];
+    return o ? `${o.type} ${o.label}` : '—';
+  }
+  function conditionBadge(c) {
+    const s = CONDITION[c] ?? { label: c ?? '—', cls: 'badge-navy' };
+    return `<span class="badge ${s.cls}">${esc(s.label)}</span>`;
+  }
+  function loanBadge(st) {
+    const s = LOAN_STATUS[st] ?? { label: st, cls: 'badge-navy' };
+    return `<span class="badge ${s.cls}">${esc(s.label)}</span>`;
+  }
+
+  // 今の所在の表示。place は eq_places の行（団員には貸出先の行は返らない）
+  function placeText(item, place) {
+    if (item.location_lost) return '所在不明';
+    if (!item.current_place_id) return '所在未設定';
+    if (!place) return '貸出中';
+    const kind = PLACE_KIND[place.kind] ?? '';
+    return `${place.name}${kind && place.kind !== 'loan' ? `（${kind}）` : ''}`;
+  }
+  function placeHtml(item, place) {
+    const t = placeText(item, place);
+    if (item.location_lost) return `<span class="eq-place eq-place--lost">${esc(t)}</span>`;
+    if (!item.current_place_id) return `<span class="eq-place eq-place--none">${esc(t)}</span>`;
+    if (!place || place.kind === 'loan') return `<span class="eq-place eq-place--loan">${esc(t)}</span>`;
+    return `<span class="eq-place">${esc(t)}</span>${place.is_active === false ? '<span class="acct-sub">（今は使われていない場所）</span>' : ''}`;
+  }
+
+  // ── 音とふるえ（読み取りの成否） ──
+  let audioCtx = null;
+  function beep(ok = true) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = ok ? 'sine' : 'square';
+      o.frequency.value = ok ? 1320 : 220;
+      g.gain.value = ok ? 0.12 : 0.18;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start();
+      o.stop(audioCtx.currentTime + (ok ? 0.09 : 0.35));
+    } catch { /* 音が出せない端末は無視 */ }
+    try { navigator.vibrate?.(ok ? 40 : [120, 60, 120]); } catch { /* 無視 */ }
+  }
+
+  // ── 続けて読むカメラ ──
+  //   onCode(text) が Promise を返す間は次を読まない。同じ QR は holdMs の間は無視する（映り続けるため）
+  function createScanner({ video, canvas, onCode, onState, holdMs = 2500 }) {
+    let stream = null, timer = null, busy = false, paused = false;
+    let last = '', lastAt = 0;
+    const stopStream = () => {
+      clearInterval(timer); timer = null;
+      stream?.getTracks().forEach((t) => t.stop()); stream = null;
+      video.srcObject = null;
+      onState?.(false);
+    };
+    async function start() {
+      if (stream) { paused = false; return true; }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        toast('この端末ではカメラを使えません。QR の下の8文字を入力してください', 'error');
+        return false;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      } catch {
+        toast('カメラを使えませんでした（ブラウザの設定でカメラを許可してください）。QR の下の8文字を入力することもできます', 'error');
+        return false;
+      }
+      video.srcObject = stream;
+      try { await video.play(); } catch { /* iOS で自動再生できないときは playsinline で表示される */ }
+      paused = false;
+      onState?.(true);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      timer = setInterval(async () => {
+        if (busy || paused || video.readyState !== video.HAVE_ENOUGH_DATA) return;
+        const w = video.videoWidth, h = video.videoHeight;
+        if (!w || !h) return;
+        const scale = Math.min(1, 720 / Math.max(w, h));
+        canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        // eslint-disable-next-line no-undef
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        const text = code?.data?.trim();
+        if (!text) return;
+        const now = Date.now();
+        if (text === last && now - lastAt < holdMs) { lastAt = now; return; }
+        last = text; lastAt = now;
+        busy = true;
+        try { await onCode(text); } finally { busy = false; }
+      }, 180);
+      return true;
+    }
+    return {
+      start,
+      stop: stopStream,
+      pause() { paused = true; },
+      // keepLast: 直前の QR がまだ映っていても holdMs の間は読み直さない（確認画面を閉じた直後など）
+      resume({ keepLast = true } = {}) { paused = false; if (keepLast) lastAt = Date.now(); else last = ''; },
+      forget() { last = ''; },
+      get running() { return !!stream; },
+    };
+  }
+
+  // ── QR を描く（qrcodejs） ──
+  function drawQr(el, text, size = 160) {
+    el.innerHTML = '';
+    // eslint-disable-next-line no-undef
+    new QRCode(el, { text, width: size, height: size, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+  }
+
+  // ── ラベル印刷 ──
+  //   labels: [{ kind, id, title, sub, color }]。color があれば QR の周りをその色の太枠にする（備品のタイプ）
+  //   色は文字で書かない（G9）。白の枠は外側の細い線で見えるようにする
+  //   size: 'large'（A4 1枚に12枚）/ 'mini'（2cm×3cm。A4 1枚に81枚）
+  const LABEL_SIZES = { large: '大きいサイズ（A4 1枚に12枚）', mini: 'ミニサイズ（2cm×3cm・A4 1枚に81枚）' };
+  function printLabels(labels, size = 'large') {
+    if (!labels.length) { toast('印刷するラベルを選んでください', 'error'); return false; }
+    let area = byId('eq-print-area');
+    if (!area) {
+      area = document.createElement('div');
+      area.id = 'eq-print-area';
+      document.body.appendChild(area);
+    }
+    const mini = size === 'mini';
+    area.innerHTML = `<div class="${mini ? 'eq-labels eq-labels--mini' : 'eq-labels'}">${labels.map((l, i) => (mini ? `
+      <div class="eq-mlabel">
+        <div class="eq-mlabel__frame" style="border-color:${l.color || '#ffffff'}"><div class="eq-mlabel__qr" id="eq-lq-${i}"></div></div>
+        <div class="eq-mlabel__num">${esc(l.kind === 'D' ? (l.sub || l.title) : l.title)}</div>
+        <div class="eq-mlabel__id">${esc(l.id)}</div>
+      </div>` : `
+      <div class="eq-label">
+        <div class="eq-label__frame" style="border-color:${l.color || '#ffffff'}">
+          <div class="eq-label__qr" id="eq-lq-${i}"></div>
+        </div>
+        <div class="eq-label__title">${esc(l.title)}</div>
+        ${l.sub ? `<div class="eq-label__sub">${esc(l.sub)}</div>` : ''}
+        <div class="eq-label__id">${esc(QR_KIND[l.kind] ?? '')} ${esc(l.id)}</div>
+      </div>`)).join('')}</div>`;
+    labels.forEach((l, i) => drawQr(byId(`eq-lq-${i}`), qrText(l.kind, l.id), 150));
+    printArea();
+    return true;
+  }
+
+  // #eq-print-area だけを印刷する（qrcodejs の画像ができるのを少し待つ）
+  function printArea() {
+    document.body.classList.add('eq-printing');
+    const done = () => { document.body.classList.remove('eq-printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 300);
+  }
+
+  // ── 備品管理（サイドバーの1項目）の作業 ──
+  //   備品管理のトップ（equipment.html）で選び、各画面の上の切り替えボタンでも移れる
+  const WORKS = [
+    { id: 'eq-scan', href: 'eq-scan.html', perm: 'nav_eq_scan', label: 'QR 読み取り', icon: '📷',
+      desc: '備品を運ぶ・しまうときに、移動元 → 移動先 → 備品の順に QR を読みます。備品委員は棚卸しもここで行います。' },
+    { id: 'eq-history', href: 'eq-history.html', perm: 'nav_eq_history', label: '移動履歴', icon: '🕘',
+      desc: '読み取りの記録を見ます（団員は自分の分、備品委員は全員の分）。読み間違いの取り消しもできます。' },
+    { id: 'instrument-lending', href: 'instrument-lending.html', perm: 'nav_instrument_lending', label: '貸出（誓約書）', icon: '📝',
+      desc: '貸出を作り、誓約書の入力用 QR を渡します。提出された誓約書を確認して承認すると、備品が貸出先へ移ります。' },
+    { id: 'eq-admin', href: 'eq-admin.html', perm: 'nav_eq_admin', label: 'QR コード管理', icon: '🏷️',
+      desc: '保管先・練習場所・車両の登録、QR ラベルの印刷（大きいサイズ・ミニサイズ）、一般 QR の付け替えを行います。' },
+  ];
+  const myWorks = () => WORKS.filter((w) => canDo(w.perm));
+  function renderWorkNav(currentId) {
+    const main = document.querySelector('.main-content');
+    if (!main || document.getElementById('eq-worknav')) return;
+    const nav = document.createElement('nav');
+    nav.id = 'eq-worknav';
+    nav.className = 'eq-worknav';
+    nav.setAttribute('aria-label', '備品管理の作業');
+    nav.innerHTML = `<a class="eq-worknav__home" href="equipment.html">備品管理</a>${myWorks().map((w) => `
+      <a class="eq-worknav__item${w.id === currentId ? ' is-active' : ''}" href="${w.href}"${w.id === currentId ? ' aria-current="page"' : ''}>
+        <span aria-hidden="true">${w.icon}</span>${esc(w.label)}</a>`).join('')}`;
+    main.prepend(nav);
+  }
+
+  async function loadMembers() {
+    const { data, error } = await _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana,roles')
+      .order('last_kana').order('first_kana');
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  // モーダルがどの方法で閉じられても後片付けを呼ぶ（accounting.js と同じ方法）
+  function onModalClose(id, fn) {
+    const el = byId(id);
+    if (!el) return;
+    let wasOpen = el.classList.contains('open');
+    new MutationObserver(() => {
+      const open = el.classList.contains('open');
+      if (wasOpen && !open) fn();
+      wasOpen = open;
+    }).observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  return {
+    QR_PREFIX, CATEGORY, OWNERSHIP, CONDITION, PLACE_KIND, QR_KIND, PLACE_QR_KIND, LOAN_STATUS,
+    esc, toast, errMsg, me, isManager, canVehicle, byId, fmtDateTime, fmtDate, todayStr, memberName,
+    qrText, typeDot, numChip, typeLabel, conditionBadge, loanBadge, placeText, placeHtml,
+    beep, createScanner, drawQr, printLabels, LABEL_SIZES, printArea, loadMembers, onModalClose,
+    WORKS, myWorks, renderWorkNav,
+  };
+})();

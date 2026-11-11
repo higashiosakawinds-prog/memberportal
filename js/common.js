@@ -113,9 +113,12 @@ const MAINTENANCE_CONFIG = {
   ledger:             false,  // 出納帳
   dues:               false,  // 団費登録
   'dues-admin':       false,  // 団費管理
-  instruments:        false,  // 楽器一覧
-  'instrument-lending': false, // 楽器貸出管理
-  qrcode:             true,  // QRコード印刷
+  instruments:        false,  // 備品一覧
+  'instrument-lending': false, // 貸出（誓約書）
+  equipment:          false,  // 備品管理（入口・v2.00）
+  'eq-scan':          false,  // QR 読み取り（v2.00）
+  'eq-history':       false,  // 移動履歴（v2.00）
+  'eq-admin':         false,  // QR コード管理（v2.00）
   contact:            false,  // 連絡網
   requests:           false,  // 団員申請
   settings:           false,  // 設定
@@ -161,9 +164,12 @@ const ROLE_PERMISSIONS = {
   nav_ledger:             ['all'],                           // 出納（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
   nav_dues:               ['all'],                           // 団費登録（全員）
   nav_dues_admin:         ['gm','leader','subleader', 'treasurer'],      // 団費管理（GM・幹部・会計のみ）
-  nav_instruments:        ['all'],
-  nav_instrument_lending: ['gm', 'leader','subleader','equipment'],
-  nav_qrcode:             ['gm', 'leader','subleader'],
+  nav_instruments:        ['all'],                                       // 備品一覧（全員）
+  nav_instrument_lending: ['gm', 'leader','subleader','equipment'],       // 貸出（誓約書）
+  nav_equipment:          ['all'],                                       // 備品管理（入口。中の作業は下の権限で出し分け）
+  nav_eq_scan:            ['all'],                                       // QR 読み取り（全員）
+  nav_eq_history:         ['all'],                                       // 移動履歴（全員＝自分の分、備品委員＝全件）
+  nav_eq_admin:           ['gm', 'leader','subleader','equipment'],       // QR コード管理（場所・車両・ラベル印刷）
   nav_contact:            ['gm', 'leader','subleader', 'safety'],        // 連絡網（役職限定）
   nav_requests:           ['gm', 'leader','subleader'],
   nav_schedule:    ['all'],                              // 活動予定（全員）
@@ -190,9 +196,11 @@ const ROLE_PERMISSIONS = {
   dues_method_edit:       ['all'],      // 支払い方法変更
   special_measures_admin: ['gm',  'leader', 'subleader'],                   // 特例措置の承認・管理（幹部のみ）
 
-  instruments_edit:       ['all'],
-  lending_edit:           ['all'],
-  qrcode_print:           ['all'],
+  // 備品（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
+  eq_manage:              ['gm', 'leader', 'subleader', 'equipment'],  // 備品・場所・QR の登録、全履歴、棚卸し、貸出
+  eq_vehicle:             ['gm', 'leader', 'subleader'],               // 車両の登録・削除（持ち主が運搬係になる）
+  instruments_edit:       ['gm', 'leader', 'subleader', 'equipment'],
+  lending_edit:           ['gm', 'leader', 'subleader', 'equipment'],
   contact_send:           ['gm','leader','subleader', 'safety'],        // 連絡送信（役職限定）
   requests_approve:       ['all'],
   members_edit:           ['all'],
@@ -333,18 +341,16 @@ const NAV_ITEMS = [
   },
   {
     section: 'INSTRUMENTS',
-    label: '楽器管理',
+    label: '備品管理',
     items: [
       {
-        id: 'instruments', permKey: 'nav_instruments', label: '楽器一覧', href: 'pages/instruments.html',
+        id: 'instruments', permKey: 'nav_instruments', label: '備品一覧', href: 'pages/instruments.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"/></svg>`,
       },
       {
-        id: 'instrument-lending', permKey: 'nav_instrument_lending', label: '貸出管理', href: 'pages/instrument-lending.html',
-        icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>`,
-      },
-      {
-        id: 'qrcode', permKey: 'nav_qrcode', label: 'QRコード印刷', href: 'pages/qrcode.html',
+        // v2.00: QR 読み取り・移動履歴・貸出（誓約書）・QR コード管理をまとめた入口（equipment.html で作業を選ぶ）
+        id: 'equipment', permKey: 'nav_equipment', label: '備品管理', href: 'pages/equipment.html',
+        activeFor: ['eq-scan', 'eq-history', 'instrument-lending', 'eq-admin'],
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75v-.75zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z"/></svg>`,
       },
     ],
@@ -415,9 +421,12 @@ function getPageLabel(pageId) {
     ledger:               '出納帳',
     dues:                 '団費登録',
     'dues-admin':         '団費管理',
-    instruments:          '楽器一覧',
-    'instrument-lending': '楽器貸出管理',
-    qrcode:               'QRコード印刷',
+    instruments:          '備品一覧',
+    'instrument-lending': '貸出（誓約書）',
+    equipment:            '備品管理',
+    'eq-scan':            'QR 読み取り',
+    'eq-history':         '移動履歴',
+    'eq-admin':           'QR コード管理',
     contact:              '連絡網',
     requests:             '団員申請',
     settings:             '設定',
@@ -795,7 +804,7 @@ function renderSidebar() {
             : '';
           return `
           <a href="${rootPrefix}${item.href}"
-             class="sidebar-item ${item.id === currentPageId ? 'active' : ''}"
+             class="sidebar-item ${item.id === currentPageId || item.activeFor?.includes(currentPageId) ? 'active' : ''}"
              data-page="${item.id}">
             ${item.icon}
             <span>${item.label}</span>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>備品管理 — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <link rel="stylesheet" href="../css/equipment.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">EQUIPMENT</p>
+        <h1 class="page-header__title">備品管理</h1>
+      </div>
+      <div class="page-header__actions"><a class="btn btn-outline" href="instruments.html">備品一覧を見る</a></div>
+    </div>
+
+    <p class="form-hint" style="margin-bottom:var(--space-4);">行う作業を選んでください。作業の画面の上にあるボタンでも切り替えられます。</p>
+    <div class="eq-hub fade-in fade-in-1" id="hub"></div>
+
+  </main>
+</div>
+
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/equipment.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  備品管理（入口）: QR 読み取り・移動履歴・貸出（誓約書）・QR コード管理から作業を選ぶ
+//    出す作業は権限（common.js の ROLE_PERMISSIONS）で決める。実際の権限は DB で判定している
+// ════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  if (!getSessionUser()) return;
+  const E = Equipment;
+  document.getElementById('hub').innerHTML = E.myWorks().map((w) => `
+    <a class="eq-hub__card" href="${w.href}">
+      <span class="eq-hub__icon" aria-hidden="true">${w.icon}</span>
+      <span class="eq-hub__title">${E.esc(w.label)}</span>
+      <span class="eq-hub__desc">${E.esc(w.desc)}</span>
+    </a>`).join('');
+});
+</script>
+</body>
+</html>

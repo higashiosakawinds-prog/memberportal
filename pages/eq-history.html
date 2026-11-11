@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>移動履歴 — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <link rel="stylesheet" href="../css/equipment.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">EQUIPMENT</p>
+        <h1 class="page-header__title">移動履歴</h1>
+      </div>
+      <div class="page-header__actions"><a class="btn btn-gold" href="eq-scan.html">QR を読み取る</a></div>
+    </div>
+
+    <p class="form-hint" id="lead" style="margin-bottom:var(--space-4);"></p>
+
+    <div class="acct-toolbar">
+      <input type="date" class="form-control" id="f-from" aria-label="いつから">
+      <input type="date" class="form-control" id="f-to" aria-label="いつまで">
+      <input type="search" class="form-control" id="f-keyword" placeholder="備品名・番号・場所・人" style="min-width:200px;">
+      <select class="form-control" id="f-kind">
+        <option value="">すべての記録</option>
+        <option value="mismatch">所在のずれだけ</option>
+        <option value="inventory">棚卸しだけ</option>
+        <option value="cancelled">取り消しも表示</option>
+      </select>
+      <button class="btn btn-outline" id="btn-reload">表示</button>
+    </div>
+
+    <div id="load-error" class="alert alert-warning" hidden></div>
+    <div class="acct-table-wrap">
+      <table class="acct-table">
+        <thead><tr><th>日時</th><th>備品</th><th>移動元 → 移動先</th><th>読み取った人</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5" class="acct-empty">読み込み中…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="form-hint" id="more" style="margin-top:var(--space-2);"></p>
+
+  </main>
+</div>
+
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/equipment.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  移動履歴
+//    全団員: 自分が読み取った記録だけ（RLS）。備品管理者: 全員の記録を時系列で
+//    取り消し: 本人は24時間以内、備品管理者はいつでも（後に別の移動がある記録は不可。DB で判定）
+// ════════════════════════════════════════════════════════════
+const E = Equipment;
+const esc = E.esc;
+const byId = E.byId;
+const LIMIT = 500;
+const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+let rows = [];
+
+function placeCell(p, fallbackLost) {
+  if (p) return `${esc(p.name)}<span class="acct-sub">${esc(E.PLACE_KIND[p.kind] ?? '')}</span>`;
+  return fallbackLost ? '<span class="eq-place--lost">所在不明</span>' : '<span class="eq-place--loan">貸出先</span>';
+}
+
+async function load() {
+  byId('load-error').hidden = true;
+  const from = byId('f-from').value, to = byId('f-to').value, kind = byId('f-kind').value;
+  let q = _sb.from('eq_moves').select(`
+      id, seq, kind, moved_at, mismatch, cancelled_at, moved_by, from_place_id, to_place_id,
+      instruments ( instrument_number, name_ja, ownership_type ),
+      src:eq_places!eq_moves_from_place_id_fkey ( name, kind ),
+      dst:eq_places!eq_moves_to_place_id_fkey ( name, kind ),
+      mover:profiles!eq_moves_moved_by_fkey ( last_name, first_name )`)
+    .order('seq', { ascending: false }).limit(LIMIT);
+  // 端末（日本時間）の0時〜24時を UTC に直して渡す
+  if (from) q = q.gte('moved_at', new Date(`${from}T00:00:00`).toISOString());
+  if (to) q = q.lte('moved_at', new Date(`${to}T23:59:59.999`).toISOString());
+  if (kind === 'mismatch') q = q.eq('mismatch', true);
+  if (kind === 'inventory') q = q.eq('kind', 'inventory');
+  if (kind !== 'cancelled') q = q.is('cancelled_at', null);
+  const { data, error } = await q;
+  if (error) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `履歴を読み込めませんでした: ${E.errMsg(error)}`;
+    byId('rows').innerHTML = '';
+    return;
+  }
+  rows = data ?? [];
+  byId('more').textContent = rows.length >= LIMIT ? `新しい順に ${LIMIT} 件まで表示しています。期間を絞ってください。` : '';
+  render();
+}
+
+function render() {
+  const kw = byId('f-keyword').value.trim().toLowerCase();
+  const list = rows.filter((r) => {
+    if (!kw) return true;
+    const hay = [r.instruments?.name_ja, r.instruments?.instrument_number, r.src?.name, r.dst?.name,
+      E.memberName(r.mover)].join(' ').toLowerCase();
+    return hay.includes(kw);
+  });
+  const mgr = E.isManager();
+  const now = Date.now();
+  byId('rows').innerHTML = list.map((r) => {
+    const mine = r.moved_by === E.me();
+    const canCancel = !r.cancelled_at && (mgr || (mine && now - new Date(r.moved_at).getTime() < 24 * 3600 * 1000));
+    const tag = [
+      r.kind === 'inventory' ? '<span class="badge badge-navy">棚卸し</span>' : '',
+      r.mismatch ? '<span class="eq-mismatch">所在のずれ</span>' : '',
+      r.cancelled_at ? `<span class="acct-sub">取り消し ${esc(E.fmtDateTime(r.cancelled_at))}</span>` : '',
+    ].join(' ');
+    return `<tr class="${r.cancelled_at ? 'eq-cancelled' : ''}">
+      ${td('日時', esc(E.fmtDateTime(r.moved_at)))}
+      ${td('備品', `${E.typeDot(r.instruments?.ownership_type)}<strong>${esc(r.instruments?.name_ja ?? '')}</strong><span class="acct-sub">${esc(r.instruments?.instrument_number ?? '')}</span>`)}
+      ${td('移動元 → 移動先', `${r.from_place_id ? placeCell(r.src) : '<span class="eq-place--none">所在未設定・不明</span>'} → ${r.to_place_id ? placeCell(r.dst) : placeCell(null, true)} ${tag}`)}
+      ${td('読み取った人', esc(E.memberName(r.mover)))}
+      ${td('', canCancel ? `<button class="btn btn-sm btn-outline" data-cancel="${esc(r.id)}">取り消す</button>` : '', 'acct-actions')}
+    </tr>`;
+  }).join('') || `<tr><td colspan="5" class="acct-empty">記録はありません</td></tr>`;
+}
+
+async function cancel(id) {
+  const r = rows.find((x) => x.id === id);
+  if (!r || !confirm(`「${r.instruments?.name_ja ?? ''}」の移動の記録を取り消し、所在を元に戻します。よろしいですか？`)) return;
+  const { error } = await _sb.rpc('eq_cancel_move', { p_move: id });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  E.toast('取り消しました', 'success');
+  await load();
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  E.renderWorkNav('eq-history');   // 備品管理の作業の切り替え（画面の上）
+  if (!_sb || !getSessionUser()) return;
+  byId('lead').textContent = E.isManager()
+    ? '全員の読み取りの記録を新しい順に表示しています（備品委員・GM・団長・副団長）。'
+    : 'あなたが読み取った記録を新しい順に表示しています。読み間違えたときは24時間以内なら取り消せます。';
+  const d = new Date(); d.setDate(d.getDate() - 90);
+  byId('f-from').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  byId('btn-reload').addEventListener('click', load);
+  byId('f-kind').addEventListener('change', load);
+  byId('f-keyword').addEventListener('input', render);
+  byId('rows').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-cancel]');
+    if (b) cancel(b.dataset.cancel);
+  });
+  await load();
+});
+</script>
+</body>
+</html>
