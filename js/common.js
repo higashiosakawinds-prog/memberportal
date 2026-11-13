@@ -1100,6 +1100,11 @@ function showToast(message, type = 'default') {
 //   「団員ID（recipients[].id）」で渡しておく（Discord のユーザーIDは団員IDから引く）。仕様は設計書 §17.6。
 //
 //   既存の showMailPicker(mailtoHref) はこの Notify を呼ぶ形に置き換えた（呼び出し側の変更は不要）。
+//
+//   全体メンテナンス中（設定の「外部への送信を止める」が ON）は、open() が送る方法の画面を出さずに
+//   「送れません」と表示して false を返す（v1.03 の SiteMaintenance と連動。状態を読めないときは止めない）。
+//   対象は Notify.open を直接呼ぶ会計・団費の連絡（督促など）だけ。showMailPicker 経由は止めない。
+//   open() は非同期（Promise<boolean>）。戻り値を待つ必要はない。
 // ─────────────────────────────────────────
 const Notify = (() => {
   const EMAIL_RE = /^[^\s,;<>"'()]+@[^\s,;<>"'()]+\.[^\s,;<>"'()]+$/;   // 1つのアドレスだけを許す
@@ -1225,7 +1230,20 @@ const Notify = (() => {
     return el;
   }
 
-  function open(msg) {
+  // 全体メンテナンス中（かつ「外部への送信を止める」）は、送る方法の画面を出さずに止める（v1.03）
+  //   ・送る直前（チャネルを押した時）に確かめると、待ち時間のせいで Gmail の新しいタブが
+  //     ポップアップとして止められるため、画面を開く前に確かめる
+  //   ・状態を読めないときは止めない（SiteMaintenance と同じ方針）
+  //   ・opts.skipMaintenanceCheck=true は止めない（旧形式 showMailPicker 用。連絡網・活動記録・アンケートの
+  //     メールは対象外とする団長の方針。これらの画面は止めても後続の処理（連絡履歴の保存など）が進むため）
+  async function open(msg, opts = {}) {
+    try {
+      const s = (!opts.skipMaintenanceCheck && typeof SiteMaintenance !== 'undefined') ? await SiteMaintenance.load() : null;
+      if (s && s.active && s.block_outbound) {
+        showToast('メンテナンス中のため、連絡は送れません。メンテナンス終了後にもう一度お試しください。', 'error');
+        return false;
+      }
+    } catch { /* 判定に失敗したら通常どおり開く */ }
     current = normalize(msg ?? {});
     const el = ensureModal();
     el.querySelector('#notify-title').textContent = current.title;
@@ -1247,6 +1265,7 @@ const Notify = (() => {
         </button>`;
     }).join('');
     el.classList.add('open');
+    return true;
   }
 
   return { open, registerChannel, isEmail: (e) => EMAIL_RE.test(String(e ?? '').trim()) };
@@ -1267,7 +1286,8 @@ function showMailPicker(mailtoHref) {
     console.warn('[HighasuiDX] showMailPicker: mailtoHref のパースに失敗しました', e);
   }
   const split = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
-  Notify.open({ title: 'メールを送る', subject, body, to: split(to), cc: split(cc), bcc: split(bcc) });
+  // 連絡網・活動記録・アンケートのメールはメンテナンス中も止めない（止める対象は会計・団費の連絡だけ）
+  Notify.open({ title: 'メールを送る', subject, body, to: split(to), cc: split(cc), bcc: split(bcc) }, { skipMaintenanceCheck: true });
 }
 
 // ─────────────────────────────────────────
