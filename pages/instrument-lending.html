@@ -573,9 +573,17 @@ function stageHandover(l, box) {
     <div id="ho-cam-slot"></div>
     <ul class="eq-checklist" id="ho-list"></ul>
     <div class="ln-actions"><button class="btn btn-primary btn-lg" type="button" id="btn-handover" disabled></button></div>
+    <details class="ln-reject">
+      <summary>誓約書の内容に誤りが見つかったとき（差し戻す）</summary>
+      <p class="form-hint" style="margin-top:var(--space-2);">承認を取り消して入力待ちに戻します。入力された内容は消えるので、新しい入力用 QR で入力し直してもらってください。</p>
+      <div class="form-group" style="margin-top:var(--space-2);"><label class="form-label" for="rv-note">差し戻す理由（団の記録用。借りる人には伝わらないので、直接伝えてください）</label>
+        <input class="form-control" id="rv-note" maxlength="200"></div>
+      <button class="btn btn-outline" type="button" id="btn-reject">差し戻して、新しい入力用 QR を出す</button>
+    </details>
   </div></div>`;
   ['ho-state', 'ho-parts'].forEach((id) => byId(id).addEventListener('change', syncHandover));
   byId('btn-handover').addEventListener('click', () => handover(l));
+  byId('btn-reject').addEventListener('click', () => reject(l));
   placeCamera('ho-cam-slot');
   syncHandover();
 }
