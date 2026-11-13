@@ -79,11 +79,11 @@
       <div class="pf-agree">
         <label class="eq-check"><input type="checkbox" id="f-agree-repair"> 第5条（破損・故障・紛失・盗難）に同意します</label>
         <p class="form-hint">借用期間中のトラブルへの対処は原則として借用者が行い、修理費用・同等品の購入費用などはすべて借用者が負担します。破損時の修理は借用者または団が行います。</p>
-        <label class="eq-check"><input type="checkbox" id="f-agree-maint"> 第6条（返却前のメンテナンス）に同意します</label>
-        <p class="form-hint">返却の前に、借用した備品のメンテナンス（清掃・調整など）を行います。返却の際は、メンテナンスを証明する領収書などを提示します（第7条）。</p>
+        <label class="eq-check"><input type="checkbox" id="f-agree-maint"> 第6条（返却前のメンテナンスと証明）に同意します</label>
+        <p class="form-hint">返却の前に、借用した備品のメンテナンス（清掃・調整など）を楽器店で行い、そのことを証明する領収書等を返却時に提示します。</p>
         <label class="eq-check"><input type="checkbox" id="f-agree"> 上の誓約の内容すべてを読み、同意します</label>
       </div>
-      <p class="form-hint">入力した内容は、備品の貸出管理・返却に関する連絡・貸出中のトラブル対応のためだけに使い、返却から1年後に削除します（第10条）。</p>
+      <p class="form-hint">入力した内容は、備品の貸出管理・返却に関する連絡・貸出中のトラブル対応のためだけに使い、返却から1年後に削除します（第9条）。</p>
       <button class="btn btn-primary btn-lg w-full" type="submit" id="btn-submit" style="margin-top:var(--space-3);">同意して提出する</button>
     </div></form>
   </div>
@@ -141,7 +141,9 @@ async function load() {
 function showInput(d) {
   byId('v-no').textContent = `No.${d.loan_no}`;
   byId('v-reason').textContent = d.reason;
-  byId('v-dates').textContent = `${fmtDate(d.start_date)} ～ ${fmtDate(d.due_date)}`;
+  byId('v-dates').textContent = d.due_date
+    ? `${fmtDate(d.start_date)} ～ ${fmtDate(d.due_date)}`
+    : `${fmtDate(d.start_date)} ～（返却期限なし。返却の前に、誓約書 第7条のメールアドレスへ連絡してください）`;
   byId('v-exp').textContent = `${fmtDateTime(d.expires_at)} まで`;
   byId('v-items').innerHTML = d.items.map((i) => `<li>${esc(i.name)}（${esc(i.number)}）${i.maker || i.product ? ` ${esc([i.maker, i.product].filter(Boolean).join(' '))}` : ''}</li>`).join('');
   byId('v-terms').textContent = d.terms_body;
@@ -150,7 +152,9 @@ function showInput(d) {
 
 function showView(d) {
   const msg = {
-    submitted: '誓約書を受け付けました。団の担当者が内容を確認して承認すると、備品をお渡しします。',
+    submitted: d.approved_at
+      ? '誓約書を承認しました。備品をお渡しするときに、団の担当者と一緒に備品の状態（傷・へこみ・付属品）を確認します。'
+      : '誓約書を受け付けました。団の担当者が内容を確認して承認すると、備品をお渡しします。',
     active: '貸出中です。返却の際は、この誓約書の印刷データまたはスクリーンショットと、メンテナンスの証明（領収書など）をご用意ください。',
     returned: '返却済みです。ありがとうございました。',
   }[d.status] ?? '';

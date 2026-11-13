@@ -138,26 +138,39 @@ const Equipment = (() => {
   function createScanner({ video, canvas, onCode, onState, holdMs = 2500 }) {
     let stream = null, timer = null, busy = false, paused = false;
     let last = '', lastAt = 0;
+    // gen: stop() のたびに増やす。カメラの許可待ちの間に stop() されたら、許可後に点けずに止める
+    // starting: 起動中に start() がもう一度呼ばれたら、同じ起動を待たせる（二重起動しない）
+    let gen = 0, starting = null;
     const stopStream = () => {
+      gen += 1;
       clearInterval(timer); timer = null;
       stream?.getTracks().forEach((t) => t.stop()); stream = null;
       video.srcObject = null;
       onState?.(false);
     };
-    async function start() {
-      if (stream) { paused = false; return true; }
+    function start() {
+      if (stream) { paused = false; return Promise.resolve(true); }
+      if (!starting) starting = open().finally(() => { starting = null; });
+      return starting;
+    }
+    async function open() {
+      const my = gen;
       if (!navigator.mediaDevices?.getUserMedia) {
         toast('この端末ではカメラを使えません。QR の下の8文字を入力してください', 'error');
         return false;
       }
+      let s;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       } catch {
-        toast('カメラを使えませんでした（ブラウザの設定でカメラを許可してください）。QR の下の8文字を入力することもできます', 'error');
+        if (my === gen) toast('カメラを使えませんでした（ブラウザの設定でカメラを許可してください）。QR の下の8文字を入力することもできます', 'error');
         return false;
       }
+      if (my !== gen) { s.getTracks().forEach((t) => t.stop()); return false; }   // 許可待ちの間に止められた
+      stream = s;
       video.srcObject = stream;
       try { await video.play(); } catch { /* iOS で自動再生できないときは playsinline で表示される */ }
+      if (my !== gen) return false;   // 再生を待つ間に止められた（stop() でストリームは止まっている）
       paused = false;
       onState?.(true);
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -243,13 +256,13 @@ const Equipment = (() => {
   // ── 備品管理（サイドバーの1項目）の作業 ──
   //   備品管理のトップ（equipment.html）で選び、各画面の上の切り替えボタンでも移れる
   const WORKS = [
-    { id: 'eq-scan', href: 'eq-scan.html', perm: 'nav_eq_scan', label: 'QR 読み取り', icon: '📷',
+    { id: 'eq-scan', href: 'eq-scan.html', perm: 'nav_eq_scan', label: 'QR 読み取り', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>`,
       desc: '備品を運ぶ・しまうときに、移動元 → 移動先 → 備品の順に QR を読みます。備品委員は棚卸しもここで行います。' },
-    { id: 'eq-history', href: 'eq-history.html', perm: 'nav_eq_history', label: '移動履歴', icon: '🕘',
+    { id: 'eq-history', href: 'eq-history.html', perm: 'nav_eq_history', label: '移動履歴', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
       desc: '読み取りの記録を見ます（団員は自分の分、備品委員は全員の分）。読み間違いの取り消しもできます。' },
-    { id: 'instrument-lending', href: 'instrument-lending.html', perm: 'nav_instrument_lending', label: '貸出（誓約書）', icon: '📝',
-      desc: '貸出を作り、誓約書の入力用 QR を渡します。提出された誓約書を確認して承認すると、備品が貸出先へ移ります。' },
-    { id: 'eq-admin', href: 'eq-admin.html', perm: 'nav_eq_admin', label: 'QR コード管理', icon: '🏷️',
+    { id: 'instrument-lending', href: 'instrument-lending.html', perm: 'nav_instrument_lending', label: '貸出（誓約書）', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>`,
+      desc: '貸出を作り、誓約書の入力用 QR を渡します。提出された誓約書を確認・承認し、引き渡しで備品の QR を読むと、備品が貸出先へ移ります。' },
+    { id: 'eq-admin', href: 'eq-admin.html', perm: 'nav_eq_admin', label: 'QR コード管理', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75V16.5zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z"/></svg>`,
       desc: '保管先・練習場所・車両の登録、QR ラベルの印刷（大きいサイズ・ミニサイズ）、一般 QR の付け替えを行います。' },
   ];
   const myWorks = () => WORKS.filter((w) => canDo(w.perm));
@@ -262,7 +275,7 @@ const Equipment = (() => {
     nav.setAttribute('aria-label', '備品管理の作業');
     nav.innerHTML = `<a class="eq-worknav__home" href="equipment.html">備品管理</a>${myWorks().map((w) => `
       <a class="eq-worknav__item${w.id === currentId ? ' is-active' : ''}" href="${w.href}"${w.id === currentId ? ' aria-current="page"' : ''}>
-        <span aria-hidden="true">${w.icon}</span>${esc(w.label)}</a>`).join('')}`;
+        <span class="eq-worknav__icon">${w.icon}</span>${esc(w.label)}</a>`).join('')}`;
     main.prepend(nav);
   }
 

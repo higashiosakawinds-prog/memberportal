@@ -30,7 +30,7 @@
     </div>
 
     <p class="form-hint" style="margin-bottom:var(--space-3);">
-      今の所在は、最後に QR を読み取った場所です。番号の色は QR ラベルの枠の色です:
+      番号の色は QR ラベルの枠の色です:
       <span class="eq-numchip" style="background:#2e9e4f;color:#fff;">① 個人所有（運搬）</span>
       <span class="eq-numchip" style="background:#f08a00;color:#3d2400;">② 外部から借用</span>
       <span class="eq-numchip" style="background:#fff;color:#1a2e4a;">③ 団所有</span>
@@ -55,7 +55,7 @@
     <div id="load-error" class="alert alert-warning" hidden></div>
     <div class="acct-table-wrap">
       <table class="acct-table">
-        <thead><tr><th>番号</th><th>名前</th><th>パート</th><th>今の所在</th><th>状態</th></tr></thead>
+        <thead><tr><th></th><th>番号</th><th>名前</th><th>所在</th><th>状態</th></tr></thead>
         <tbody id="rows"><tr><td colspan="5" class="acct-empty">読み込み中…</td></tr></tbody>
       </table>
     </div>
@@ -121,7 +121,7 @@
 'use strict';
 // ════════════════════════════════════════════════════════════
 //  備品一覧
-//    今の所在 = instruments.current_place_id（読み取りの RPC だけが更新する）
+//    所在 = instruments.current_place_id（読み取りの RPC だけが更新する）
 //    登録・変更は RPC eq_save_instrument（番号は DB で採番・QR も同時に発行）
 //    団員には貸出先の名前は見えない（「貸出中」と表示）
 // ════════════════════════════════════════════════════════════
@@ -130,7 +130,6 @@ const esc = E.esc;
 const byId = E.byId;
 const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
 const S = { items: [], places: new Map(), members: [], memberMap: new Map(), editing: null };
-
 async function load() {
   byId('load-error').hidden = true;
   const [it, pl] = await Promise.all([
@@ -181,11 +180,12 @@ function render() {
   });
   byId('rows').innerHTML = list.map((i) => {
     const p = S.places.get(i.current_place_id);
-    return `<tr class="acct-selectable" data-id="${esc(i.id)}">
+    const img = i.image_path ? _sb.storage.from('instruments').getPublicUrl(i.image_path).data?.publicUrl : null;
+    return `<tr class="acct-selectable${img ? ' eq-list-row' : ''}" data-id="${esc(i.id)}">
+      ${td('', img ? `<img class="eq-list-img" src="${esc(img)}" alt="" loading="lazy" width="48" height="48">` : '', 'eq-list-img-cell')}
       ${td('番号', E.numChip(i.ownership_type, i.instrument_number))}
       ${td('名前', `<strong>${esc(i.name_ja)}</strong>${i.maker || i.product_name ? `<span class="acct-sub">${esc([i.maker, i.product_name].filter(Boolean).join(' '))}</span>` : ''}`)}
-      ${td('パート', esc(E.CATEGORY[i.part_category] ?? i.part_category))}
-      ${td('今の所在', E.placeHtml(i, p))}
+      ${td('所在', E.placeHtml(i, p))}
       ${td('状態', E.conditionBadge(i.condition))}
     </tr>`;
   }).join('') || `<tr><td colspan="5" class="acct-empty">該当する備品はありません</td></tr>`;
@@ -206,7 +206,7 @@ async function openDetail(id) {
       <dt>番号</dt><dd>${E.numChip(i.ownership_type, i.instrument_number)}</dd>
       <dt>タイプ</dt><dd>${E.typeDot(i.ownership_type)}${esc(E.typeLabel(i.ownership_type))}</dd>
       <dt>パート</dt><dd>${esc(E.CATEGORY[i.part_category] ?? i.part_category)}</dd>
-      <dt>今の所在</dt><dd>${E.placeHtml(i, p)}</dd>
+      <dt>所在</dt><dd>${E.placeHtml(i, p)}</dd>
       <dt>最後に動かした</dt><dd>${i.last_moved_at ? `${esc(E.fmtDateTime(i.last_moved_at))} ${esc(E.memberName(S.memberMap.get(i.last_moved_by)))}` : '—'}</dd>
       <dt>状態</dt><dd>${E.conditionBadge(i.condition)}</dd>
       ${i.owner_member_id ? `<dt>持ち主</dt><dd>${esc(E.memberName(S.memberMap.get(i.owner_member_id)))}</dd>` : ''}
@@ -220,8 +220,7 @@ async function openDetail(id) {
     </dl>
     ${mgr ? '<div class="eq-detail-qr" id="d-qr"></div>' : ''}
     <p class="detail-section-label" style="margin-top:var(--space-5);">${mgr ? '移動履歴' : '移動履歴（あなたが読み取った分）'}</p>
-    <div id="d-moves"><p class="form-hint">読み込み中…</p></div>
-    <div id="d-legacy"></div>`;
+    <div id="d-moves"><p class="form-hint">読み込み中…</p></div>`;
   byId('d-footer').innerHTML = mgr
     ? `<button class="btn btn-outline" id="d-del">削除</button><button class="btn btn-primary" id="d-edit">編集</button>`
     : `<button class="btn btn-outline" onclick="closeModal('modal-detail')">閉じる</button>`;
@@ -237,24 +236,14 @@ async function openDetail(id) {
         mover:profiles!eq_moves_moved_by_fkey ( last_name, first_name )`)
       .eq('instrument_id', i.id).order('seq', { ascending: false }).limit(50),
   ];
-  // 旧・貸出記録（借りた人の名前を含む）は備品管理者だけ（DB でも備品管理者だけが読める）
-  tasks.push(mgr
-    ? _sb.from('instrument_lending_records').select('lending_code,lending_type,borrower_name,start_date,due_date,returned,returned_at')
-      .eq('instrument_id', i.id).order('start_date', { ascending: false })
-    : Promise.resolve({ data: [] }));
   if (mgr) tasks.push(_sb.from('eq_qr_codes').select('id,kind,is_fixed,last_printed_at').eq('instrument_id', i.id).maybeSingle());
-  const [mv, lg, qr] = await Promise.all(tasks);
+  const [mv, qr] = await Promise.all(tasks);
   const pn = (pl, id, lost) => (id ? (pl ? esc(pl.name) : '貸出先') : (lost ? '所在不明' : '所在未設定'));
   byId('d-moves').innerHTML = mv.error ? `<p class="form-hint">${esc(E.errMsg(mv.error))}</p>`
     : (mv.data ?? []).map((m) => `<div class="acct-kv" style="${m.cancelled_at ? 'text-decoration:line-through;color:var(--gray-500);' : ''}">
         <span>${esc(E.fmtDateTime(m.moved_at))} ${pn(m.src, m.from_place_id)} → ${pn(m.dst, m.to_place_id, true)}
         ${m.kind === 'inventory' ? '<span class="badge badge-navy">棚卸し</span>' : ''}${m.mismatch ? '<span class="eq-mismatch">所在のずれ</span>' : ''}</span>
         <span>${esc(E.memberName(m.mover))}</span></div>`).join('') || '<p class="form-hint">記録はありません</p>';
-  if ((lg.data ?? []).length) {
-    byId('d-legacy').innerHTML = `<p class="detail-section-label" style="margin-top:var(--space-5);">旧・貸出の記録（v2.00 より前）</p>
-      ${lg.data.map((r) => `<div class="acct-kv"><span>${esc(E.fmtDate(r.start_date))} ${esc(r.lending_type)} ${esc(r.borrower_name)}</span>
-        <span>${r.returned ? `返却 ${esc(E.fmtDate(r.returned_at))}` : `期限 ${esc(E.fmtDate(r.due_date))}`}</span></div>`).join('')}`;
-  }
   if (mgr && qr?.data) {
     const q = qr.data;
     byId('d-qr').innerHTML = `

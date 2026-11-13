@@ -41,7 +41,7 @@
         <h2 class="acct-section__title" style="margin-bottom:var(--space-2);">返却のチェック</h2>
         <p class="form-hint">誓約書（借りた人の印刷データまたはスクリーンショット）の内容を確かめながら、借りた人がメンテナンスをして、その証明（領収書など）を見せたかを確認してください。備品の状態（第4条）も一緒に確認し、不備があればメモに書いてください。</p>
         <div id="rc-loan"></div>
-        <label class="eq-check"><input type="checkbox" id="rc-maint"> 返却の前にメンテナンス（清掃・調整など）が行われた</label>
+        <label class="eq-check"><input type="checkbox" id="rc-maint"> 返却の前に楽器店でメンテナンス（清掃・調整など）が行われた</label>
         <label class="eq-check"><input type="checkbox" id="rc-proof"> メンテナンスをしたことを証明する領収書などを確認した</label>
         <div class="form-group">
           <label class="form-label" for="rc-note">メモ（どちらかがないときは理由を必ず書く・破損の有無など）</label>
@@ -76,6 +76,10 @@
         <input class="form-control" id="manual-code" maxlength="20" placeholder="QR の下の8文字を入力">
         <button class="btn btn-outline" type="submit">読む</button>
       </form>
+      <p class="form-hint" id="noqr-wrap" hidden style="margin-top:var(--space-3);">
+        返却で、借りる人が誓約書の QR をなくしたとき:
+        <button class="btn btn-sm btn-outline" type="button" id="btn-noqr">貸出中の一覧から選ぶ</button>
+      </p>
     </div>
 
     <div id="flash"></div>
@@ -100,6 +104,17 @@
     </div>
 
   </main>
+</div>
+
+<!-- 誓約書の QR がないとき: 貸出中の一覧から選ぶ -->
+<div class="modal-overlay" id="modal-noqr">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal__header"><h2 class="modal__title">返却する貸出を選ぶ</h2><button class="modal__close" onclick="closeModal('modal-noqr')" aria-label="閉じる">×</button></div>
+    <div class="modal__body">
+      <p class="form-hint" style="margin-bottom:var(--space-3);">誓約書の QR（印刷・スクリーンショット）がないときに使います。借りる人の名前と備品を確かめてから選んでください。返却のチェックのメモに「QR なしで受付」と残ります。</p>
+      <div class="eq-pick-list" id="noqr-list"></div>
+    </div>
+  </div>
 </div>
 
 <!-- 所在のずれの確認 -->
@@ -142,6 +157,8 @@ const S = {
   results: [],             // { move_id, instrument, mismatch, cancelled }
   inv: { here: 0, elsewhere: 0, scanned: [] },
   pendingMismatch: null,   // { code, instrument }
+  returnMode: false,       // 返却モード（#return / #loan=<id> で開いたとき）: 移動元は誓約書の QR だけ
+  noQr: false,             // 誓約書の QR なしで、貸出を選んで返却を始めた
 };
 let scanner = null;
 
@@ -184,8 +201,8 @@ function renderSteps() {
     </div>`).join('');
 
   const prompts = {
-    from: '移動元（今ある場所）の QR を読んでください',
-    to: '移動先（運ぶ先）の QR を読んでください',
+    from: S.returnMode ? '借りる人の誓約書にある「返却用 QR」を読んでください' : '移動元（今ある場所）の QR を読んでください',
+    to: S.returnMode ? '返却先（しまう場所）の QR を読んでください' : '移動先（運ぶ先）の QR を読んでください',
     return: '返却のチェックをしてください',
     items: S.mode === 'move' ? '備品の QR を続けて読んでください（自動で記録されます）' : 'この場所にある備品の QR を続けて読んでください',
     place: '棚卸しする場所（保管先・練習場所・車両）の QR を読んでください',
@@ -198,6 +215,7 @@ function renderSteps() {
   byId('btn-finish').hidden = st !== 'items';
   byId('btn-finish').textContent = S.mode === 'move' ? '完了' : '読み終わったので結果を見る';
   byId('return-check').hidden = st !== 'return';
+  byId('noqr-wrap').hidden = !(S.mode === 'move' && st === 'from' && E.isManager());
   if (!scanning) scanner?.stop();
 }
 
@@ -275,6 +293,7 @@ async function readFrom(code) {
   const r = await resolve(code);
   if (r.kind === 'D') return error('移動元は場所（車両・保管先・練習場所・貸出先）の QR です。備品の QR はあとで読みます');
   if (!r.place) return error('この QR はまだ何にもひもづいていません（備品委員が「備品管理 → QR コード管理」でひもづけます）');
+  if (S.returnMode && r.place.kind !== 'loan') return error('誓約書の「返却用 QR」を読んでください（場所の QR が読まれました）。QR がないときは「貸出中の一覧から選ぶ」を使ってください');
   S.from = r; S.fromCode = code; S.step = 'to';
   E.beep(true);
   flash('ok', `移動元: ${esc(placeName(r.place))}`);
@@ -332,6 +351,7 @@ async function readItem(code, force) {
   flash('ok', `記録しました: ${esc(ins.name)}${data.loan_returned ? '<br>この貸出の備品がすべて返却されました（返却済み）' : ''}`);
   renderResults();
   renderLoanItems();
+  if (data.loan_returned) await finishMove();   // 貸出の備品がそろったら、そのまま完了にする
 }
 
 function renderReturnCheck() {
@@ -341,13 +361,13 @@ function renderReturnCheck() {
       <dt>貸出番号</dt><dd>No.${esc(l.loan_no)}</dd>
       <dt>借りた人</dt><dd>${esc(l.borrower_name)}${l.signer_name ? `（誓約: ${esc(l.signer_org ?? '')} ${esc(l.signer_name)}・${esc(l.signer_phone ?? '')}）` : ''}</dd>
       <dt>理由</dt><dd>${esc(l.reason)}</dd>
-      <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${esc(E.fmtDate(l.due_date))}</dd>
+      <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${l.due_date ? esc(E.fmtDate(l.due_date)) : '期限なし'}</dd>
       <dt>備品</dt><dd>${l.items.map((it) => `${esc(it.name)} <span class="eq-num">${esc(it.number)}</span>${it.returned_at ? '（返却済み）' : ''}`).join('<br>')}</dd>
-      <dt>誓約の内容</dt><dd>第4条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第5条: 破損・紛失などの対処と費用は借用者が負担${l.agree_repair ? '（同意済み）' : ''}<br>第6条: 返却前にメンテナンスを行う${l.agree_maintenance ? '（同意済み）' : ''}<br>第7条: メンテナンスの証明（領収書など）を提示する<br>第9条: 不備があれば再メンテナンス（費用は借用者）</dd>
+      <dt>誓約の内容</dt><dd>第4条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第5条: 破損・紛失などの対処と費用は借用者が負担${l.agree_repair ? '（同意済み）' : ''}<br>第6条: 返却前に楽器店でメンテナンスを行い、証明（領収書等）を提示する${l.agree_maintenance ? '（同意済み）' : ''}<br>第8条: 不備があれば再メンテナンス（費用は借用者）</dd>
     </dl>`;
   byId('rc-maint').checked = l.return_maintenance === true;
   byId('rc-proof').checked = l.return_proof === true;
-  byId('rc-note').value = l.return_note ?? '';
+  byId('rc-note').value = l.return_note ?? (S.noQr ? '誓約書の QR なしで受付（借りる人が紛失）' : '');
 }
 
 async function saveReturnCheck() {
@@ -406,7 +426,11 @@ async function finishMove() {
     <p style="margin:var(--space-3) 0;"><strong>${esc(placeName(S.from.place))}</strong> → <strong>${esc(placeName(S.to.place))}</strong></p>
     <p><span class="eq-count">${esc(summary.moved)}</span> 件の備品を記録しました${summary.mismatch ? `（うち所在のずれ ${esc(summary.mismatch)} 件）` : ''}。</p>
     <ul class="eq-checklist">${items.map((r) => `<li>${esc(r.instrument.name)} <span class="eq-num">${esc(r.instrument.number)}</span></li>`).join('')}</ul>
-    <button class="btn btn-primary" id="btn-again">続けて別の移動を読む</button>`;
+    ${S.fromLoan ? `<p class="form-hint" style="margin-bottom:var(--space-3);">貸出 No.${esc(S.fromLoan.loan_no)}: ${S.fromLoan.items.every((it) => !it.lent_at || it.returned_at) ? '<strong>すべて返却済みになりました。</strong>' : 'まだ返っていない備品があります（貸出中のままです）。'}</p>` : ''}
+    <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;">
+      <button class="btn btn-primary" id="btn-again">${S.fromLoan ? '続けて別の返却を読む' : '続けて別の移動を読む'}</button>
+      ${S.fromLoan ? '<a class="btn btn-outline" href="instrument-lending.html">貸出の一覧へ</a>' : ''}
+    </div>`;
   byId('btn-again').addEventListener('click', reset);
   flash('', '');
 }
@@ -500,12 +524,43 @@ async function applyInventory() {
   }
 }
 
+// ── 誓約書の QR がないとき: 貸出を選んで、その誓約書の QR を読んだのと同じ状態から始める ──
+async function openNoQr() {
+  const [ln, li] = await Promise.all([
+    _sb.from('eq_loans').select('id, loan_no, place_id, borrower_name, due_date').eq('status', 'active').order('loan_no', { ascending: false }),
+    _sb.from('eq_loan_items').select('loan_id, lent_at, returned_at, instruments ( name_ja, instrument_number )'),
+  ]);
+  if (ln.error || li.error) { E.toast(E.errMsg(ln.error || li.error), 'error'); return; }
+  const items = (id) => (li.data ?? []).filter((x) => x.loan_id === id && x.lent_at && !x.returned_at)
+    .map((x) => `${x.instruments?.name_ja ?? ''}`).join('、');
+  byId('noqr-list').innerHTML = (ln.data ?? []).map((l) => `
+    <label data-loan="${esc(l.id)}" style="align-items:flex-start;">
+      <span style="flex:1;min-width:0;"><strong>No.${esc(l.loan_no)} ${esc(l.borrower_name)}</strong>
+        <span class="acct-sub">${esc(items(l.id))}・期限 ${l.due_date ? esc(E.fmtDate(l.due_date)) : 'なし'}</span></span>
+      <span class="btn btn-sm btn-primary">この貸出を返却</span>
+    </label>`).join('') || '<p class="acct-empty">貸出中の貸出はありません</p>';
+  openModal('modal-noqr');
+}
+async function startFromLoan(loanId) {
+  const { data: l, error: e1 } = await _sb.from('eq_loans').select('id, place_id, status').eq('id', loanId).maybeSingle();
+  if (e1 || !l) { E.toast(e1 ? E.errMsg(e1) : '貸出が見つかりません', 'error'); return; }
+  if (l.status !== 'active') { E.toast('この貸出は貸出中ではありません', 'error'); return; }
+  const { data: q, error: e2 } = await _sb.from('eq_qr_codes').select('id').eq('place_id', l.place_id).maybeSingle();
+  if (e2 || !q) { E.toast(e2 ? E.errMsg(e2) : 'この貸出の QR が見つかりません', 'error'); return; }
+  if (S.mode !== 'move') byId('mode-tabs').querySelector('[data-mode="move"]').click();
+  S.returnMode = true;
+  reset();
+  S.noQr = true;
+  await onCode(q.id);
+}
+
 // ── 最初から ──
 function reset() {
   scanner?.stop();
   Object.assign(S, {
     step: S.mode === 'move' ? 'from' : 'place', from: null, to: null, fromCode: '', toCode: '',
     session: null, fromLoan: null, toLoan: null, results: [], inv: { here: 0, elsewhere: 0, scanned: [] }, pendingMismatch: null,
+    noQr: false,
   });
   ['done-area', 'inv-report', 'result-area', 'loan-items'].forEach((id) => { byId(id).hidden = true; });
   flash('', '');
@@ -537,6 +592,13 @@ document.addEventListener('DOMContentLoaded', () => {
     reset();
   });
   byId('btn-rc-save').addEventListener('click', saveReturnCheck);
+  byId('btn-noqr').addEventListener('click', openNoQr);
+  byId('noqr-list').addEventListener('click', async (ev) => {
+    const row = ev.target.closest('[data-loan]');
+    if (!row) return;
+    closeModal('modal-noqr');
+    await startFromLoan(row.dataset.loan);
+  });
   byId('results').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-cancel]');
     if (b) cancelResult(Number(b.dataset.cancel));
@@ -547,6 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (S.session && !['done', 'from', 'place'].includes(S.step) && !confirm('今の読み取りを終えて切り替えます。よろしいですか？')) return;
     document.querySelectorAll('#mode-tabs .acct-tab').forEach((x) => x.classList.toggle('active', x === b));
     S.mode = b.dataset.mode;
+    if (S.mode !== 'move') S.returnMode = false;
     reset();
   });
 
@@ -569,7 +632,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   window.addEventListener('pagehide', () => scanner?.stop());
 
+  S.returnMode = /^#(return|loan=)/.test(location.hash) && E.isManager();
   reset();
+  scanner.start();
+  const lm = /^#loan=([0-9a-f-]{36})$/.exec(location.hash);
+  if (lm && E.isManager()) startFromLoan(lm[1]);   // 開いたらすぐカメラを起動（許可されなかったときは「カメラを起動」ボタンから）
 });
 </script>
 </body>

@@ -25,7 +25,6 @@
       <div class="page-header__actions"><a class="btn btn-outline" href="instruments.html">備品一覧を見る</a></div>
     </div>
 
-    <p class="form-hint" style="margin-bottom:var(--space-4);">行う作業を選んでください。作業の画面の上にあるボタンでも切り替えられます。</p>
     <div class="eq-hub fade-in fade-in-1" id="hub"></div>
 
   </main>
@@ -48,7 +47,6 @@ document.addEventListener('DOMContentLoaded', () => {
     <a class="eq-hub__card" href="${w.href}">
       <span class="eq-hub__icon" aria-hidden="true">${w.icon}</span>
       <span class="eq-hub__title">${E.esc(w.label)}</span>
-      <span class="eq-hub__desc">${E.esc(w.desc)}</span>
     </a>`).join('');
 });
 </script>
