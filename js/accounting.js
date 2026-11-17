@@ -6,16 +6,19 @@
  *   スタイル:   css/accounting.css
  *
  *   ■ 他のページから申請する（活動登録・楽譜管理。設計書 §19）
- *     const map = await Accounting.loadSourceRequests('activity', ids);  // { id: [{category_name, amount, status, is_mine}] }
- *     一覧:     Accounting.sourceMarkHtml(id, map[id])               // 申請がある行だけ小さな印
- *     編集画面: Accounting.renderSourceSection(el, { list: map[id], onRequest })
- *     新規保存: Accounting.openAfterSave({ title, detail, onRequest }) // 続けて会計申請を行う／終了する
- *     Accounting.openRequest({
- *       sourceType: 'activity', sourceId: activity.id, sourceLabel: '11/12 練習 ○○会館',
- *       defaults: { type: 'expense', category: '会場費', vendor: '○○会館' },   // 日付は今日（申請日）
- *       existing: map[id], autoEventId: Accounting.eventForActivity(activity.id),
- *       onSubmitted: (ids) => { ... },
+ *     画面ごとの違いだけを「申請元アダプター」に渡す（処理はページにコピーしない）:
+ *     const acct = Accounting.bindSource({
+ *       sourceType: 'activity', allIds: () => list.map(a => a.id),
+ *       describe: (a) => ({ sourceLabel: '11/12 練習 ○○会館', title: '会計申請',
+ *         defaults: { type: 'expense', category: '会場費', vendor: '○○会館' },   // 日付は今日（申請日）
+ *         autoEventId: Accounting.eventForActivity(a.id), autoEventReason: '…' }),
+ *       isEditing: (id) => editingId === id, onChanged: () => renderTable(),
  *     });
+ *     await acct.load();                 // 申請状況を読む（ids を渡すとその行だけ）
+ *     一覧:     acct.markHtml(id)        // 申請がある行だけ小さな印。acct.bindMarks(tbody, id => openEdit(id, true))
+ *     編集画面: acct.renderSection(item, open)   // item=null で欄を隠す（新規）
+ *     新規保存: acct.afterCreate(item, { heading, title, detail, note })   // 続けて会計申請を行う／終了する
+ *     削除確認: acct.count(id)           // 承認待ち・承認済みの件数
  *
  *   ■ 権限について
  *     画面の出し分けは canDo('acct_manage') で行うが、実際の権限は DB（RLS・RPC）で判定している。
@@ -762,6 +765,9 @@ const Accounting = (() => {
   //    一覧の印 → 編集画面の「会計」欄 → 申請フォーム の3段階で出し分け、一覧を圧迫しない
   // ════════════════════════════════════════
   const SOURCE_NOUN = { activity: 'この活動', score: 'この楽曲', instrument: 'この備品' };
+  // 印・「会計」欄・削除時の件数で数える状態（承認待ち・承認済み）。3か所で同じ数え方にする
+  const LIVE_STATUSES = ['pending', 'approved'];
+  const liveOf = (list) => (list ?? []).filter((r) => LIVE_STATUSES.includes(r.status));
 
   // 申請元ごとの申請の要約 { source_id: [{category_name, amount, status, is_mine}] }
   //   ほかの人の申請も含む（名前・摘要・日付は DB が返さない）。承認待ち・承認済みだけ
@@ -782,7 +788,7 @@ const Accounting = (() => {
   // 一覧の印（申請がある行だけ）。「申請 2」のように件数を文字で出す（「¥2」だと金額に見えるため。団長決定 2026-11-17）
   //   黄＝承認待ちがある／緑＝すべて承認済み
   function sourceMarkHtml(id, list) {
-    const live = (list ?? []).filter((r) => ['pending', 'approved'].includes(r.status));
+    const live = liveOf(list);
     if (!live.length) return '';
     const wait = live.filter((r) => r.status === 'pending').length;
     const tip = `会計申請 ${live.length}件（${wait ? `承認待ち ${wait}` : 'すべて承認済み'}）`;
@@ -793,7 +799,7 @@ const Accounting = (() => {
   //   opts: { list, onRequest, open, cancelled }
   function renderSourceSection(el, { list, onRequest, open = false, cancelled = false } = {}) {
     if (!el) return;
-    const live = (list ?? []).filter((r) => ['pending', 'approved'].includes(r.status));
+    const live = liveOf(list);
     const wait = live.filter((r) => r.status === 'pending').length;
     const btn = '<button type="button" class="btn btn-gold btn-sm" data-acct-request>＋ 会計申請を行う</button>';
     const cancelNote = cancelled && live.some((r) => r.status === 'approved')
@@ -862,8 +868,93 @@ const Accounting = (() => {
     return hit.length === 1 ? hit[0].id : null;
   }
 
+  // 申請元アダプター: 画面ごとに違う部分だけを受け取り、
+  //   申請状況の読み込み・一覧の印・編集画面の「会計」欄・申請フォーム・新規保存後の選択 を同じ動きで提供する。
+  //   新しい申請元（備品など）を足すときも、この設定を書くだけにする（処理をページにコピーしない）
+  //
+  //   cfg = {
+  //     【必須】
+  //     sourceType: 'activity' | 'score' | 'instrument'
+  //     allIds:     () => 一覧の全 ID（全件読み込みに使う）
+  //     describe:   (item) => ({ sourceLabel, title, defaults, autoEventId, autoEventReason })
+  //                 ※ マスタを読み込んだあとに呼ぶので、eventForActivity / eventForToday を使ってよい
+  //     【任意】
+  //     isCancelled:(item) => 中止か（中止の活動の注意書きに使う）
+  //     isEditing:  (id) => その ID を編集画面で開いているか（申請後に「会計」欄を開いたまま描き直す）
+  //     onChanged:  () => 申請後に一覧を描き直す
+  //     wrapId / sectionId: 「会計」欄の要素 ID（既定 'edit-acct-wrap' / 'edit-acct'）
+  //   }
+  function bindSource(cfg) {
+    // 必須の設定が欠けていたら、申請ボタンを押したときではなく、ページを開いた時点で気づけるようにする
+    const missing = ['sourceType', 'allIds', 'describe'].filter((k) => !cfg?.[k]);
+    if (missing.length) throw new Error(`Accounting.bindSource: 必須の設定がありません（${missing.join(', ')}）`);
+    if (!SOURCE_LABEL[cfg.sourceType]) throw new Error(`Accounting.bindSource: 未知の申請元です（${cfg.sourceType}）`);
+    const wrapId = cfg.wrapId ?? 'edit-acct-wrap';
+    const sectionId = cfg.sectionId ?? 'edit-acct';
+    let reqs = {};          // source_id → 申請の要約
+    let loadWarned = false;
+
+    // ids を省くと全件を読み直す
+    async function load(ids) {
+      if (!_sb) return;
+      try {
+        const map = await loadSourceRequests(cfg.sourceType, ids ?? cfg.allIds());
+        if (ids) { ids.forEach((id) => { reqs[id] = map[id] ?? []; }); } else { reqs = map; }
+      } catch (e) {
+        console.warn('会計申請の状況を取得できませんでした:', e.message);
+        // 読めないと印も二重申請の注意も出ないので、1回だけ知らせる
+        if (!loadWarned) { loadWarned = true; toast('会計申請の状況を読み込めませんでした。二重申請にご注意ください', 'error'); }
+      }
+    }
+
+    // 編集画面の「会計」欄。item が無い（新規）ときは欄ごと隠す（保存後に「続けて会計申請を行う」を選べる）
+    function renderSection(item, open = false) {
+      const wrap = document.getElementById(wrapId);
+      if (!wrap) return;
+      wrap.hidden = !item;
+      if (!item) return;
+      renderSourceSection(document.getElementById(sectionId), {
+        list: reqs[item.id], open, cancelled: !!cfg.isCancelled?.(item),
+        onRequest: () => request(item),
+      });
+    }
+
+    // 申請フォームを開く
+    async function request(item) {
+      if (!item) return;
+      try { await loadMasters(); } catch (e) { toast(errMsg(e), 'error'); return; }
+      await load([item.id]);   // 二重申請の注意は最新の状況で出す
+      openRequest({
+        ...cfg.describe(item),
+        sourceType: cfg.sourceType, sourceId: item.id,
+        existing: reqs[item.id],
+        onSubmitted: async () => {
+          await load([item.id]);
+          cfg.onChanged?.();
+          if (cfg.isEditing?.(item.id)) renderSection(item, true);   // 申請した行が見えるよう開いたままにする
+        },
+      });
+    }
+
+    // 一覧の印のクリック → onOpen(id)（編集画面の「会計」欄を開いた状態で開く）
+    function bindMarks(container, onOpen) {
+      container?.addEventListener('click', (e) => {
+        const m = e.target.closest('[data-acct-mark]');
+        if (m) onOpen(m.dataset.acctMark);
+      });
+    }
+
+    return {
+      load, renderSection, request, bindMarks,
+      count: (id) => liveOf(reqs[id]).length,
+      markHtml: (id) => sourceMarkHtml(id, reqs[id]),
+      // 新規保存のあと: texts = { heading, title, detail, note }
+      afterCreate: (item, texts) => openAfterSave({ ...texts, onRequest: () => request(item) }),
+    };
+  }
+
   return {
-    loadSourceRequests, sourceMarkHtml, renderSourceSection, openAfterSave, eventForActivity, eventForToday,
+    bindSource, eventForActivity, eventForToday,
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
     parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown, onModalClose,

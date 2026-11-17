@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <style>
     /* ── タブ ── */
     .act-tabs {
@@ -308,57 +308,26 @@ function fmtTime(t) { return t ? t.slice(0,5) : ''; }
 //    一覧は印だけ → 編集画面の「会計」欄 → 申請フォーム。申請できるのはこのページを開ける人（Q1）
 //    日付は今日（申請日）、イベントは本番として結びつけた活動のときだけ自動（Q6）
 // ══════════════════════════════════════
-const ACCT_ON = typeof Accounting !== 'undefined' && canDo('nav_activities');
-let acctReq = {};   // activity_id → 申請の要約
-
 const mdOf = (d) => { const [, m, dd] = String(d ?? '').split('-'); return m ? `${Number(m)}/${Number(dd)}` : ''; };
-// 数えるのは承認待ち・承認済みだけ（「会計」欄・印と同じ数え方）
-const acctCount = (id) => (acctReq[id] ?? []).filter(r => ['pending', 'approved'].includes(r.status)).length;
 
-let acctLoadWarned = false;
-async function loadAcctRequests(ids) {
-  if (!ACCT_ON || !_sb) return;
-  try {
-    const map = await Accounting.loadSourceRequests('activity', ids ?? allActivities.map(a => a.id));
-    if (ids) { ids.forEach(id => { acctReq[id] = map[id] ?? []; }); } else { acctReq = map; }
-  } catch (e) {
-    console.warn('会計申請の状況を取得できませんでした:', e.message);
-    // 読めないと印も二重申請の注意も出ないので、1回だけ知らせる
-    if (!acctLoadWarned) { acctLoadWarned = true; showToast('会計申請の状況を読み込めませんでした。二重申請にご注意ください', 'error'); }
-  }
-}
-
-// 活動の会計申請フォームを開く
-async function requestForActivity(a) {
-  if (!ACCT_ON || !a) return;
-  try { await Accounting.loadMasters(); } catch (e) { Accounting.toast(Accounting.errMsg(e), 'error'); return; }
-  await loadAcctRequests([a.id]);   // 二重申請の注意は最新の状況で出す
-  const md = mdOf(a.activity_date);
-  Accounting.openRequest({
-    sourceType: 'activity', sourceId: a.id,
-    sourceLabel: [md, a.title, a.location].filter(Boolean).join(' '),
-    title: '会計申請',
-    defaults: { type: 'expense', funding: 'advance', category: '会場費', description: `${md} ${a.title} 会場費`.trim(), vendor: a.location ?? '' },
-    existing: acctReq[a.id],
-    autoEventId: Accounting.eventForActivity(a.id),
-    autoEventReason: '出納の設定で、この活動に結びつけたイベントです',
-    onSubmitted: async () => {
-      await loadAcctRequests([a.id]);
-      renderActivityTable();
-      if (editingId === a.id) renderAcctSection(a, true);   // 申請した行が見えるよう開いたままにする
-    },
-  });
-}
-
-function renderAcctSection(a, open = false) {
-  const wrap = document.getElementById('edit-acct-wrap');
-  wrap.hidden = !ACCT_ON || !a;
-  if (wrap.hidden) return;
-  Accounting.renderSourceSection(document.getElementById('edit-acct'), {
-    list: acctReq[a.id], open, cancelled: !!a.is_cancelled,
-    onRequest: () => requestForActivity(a),
-  });
-}
+// 申請元アダプター（共通の動きは accounting.js の bindSource）。使えないとき（権限なし等）は null
+const acct = (typeof Accounting !== 'undefined' && canDo('nav_activities')) ? Accounting.bindSource({
+  sourceType: 'activity',
+  allIds: () => allActivities.map(a => a.id),
+  describe: (a) => {
+    const md = mdOf(a.activity_date);
+    return {
+      sourceLabel: [md, a.title, a.location].filter(Boolean).join(' '),
+      title: '会計申請',
+      defaults: { type: 'expense', funding: 'advance', category: '会場費', description: `${md} ${a.title} 会場費`.trim(), vendor: a.location ?? '' },
+      autoEventId: Accounting.eventForActivity(a.id),
+      autoEventReason: '出納の設定で、この活動に結びつけたイベントです',
+    };
+  },
+  isCancelled: (a) => !!a.is_cancelled,
+  isEditing: (id) => editingId === id,
+  onChanged: () => renderActivityTable(),
+}) : null;
 
 // ══════════════════════════════════════
 //  データ取得
@@ -449,7 +418,7 @@ function renderActivityTable() {
         </td>
         <td style="white-space:nowrap;">
           <button class="btn btn-sm btn-outline" onclick="openEditModal('${a.id}')">編集</button>
-          ${ACCT_ON && acctCount(a.id) ? `<div class="acct-src-under">${Accounting.sourceMarkHtml(a.id, acctReq[a.id])}</div>` : ''}
+          ${acct?.count(a.id) ? `<div class="acct-src-under">${acct.markHtml(a.id)}</div>` : ''}
         </td>
       </tr>`;
   }).join('');
@@ -753,7 +722,7 @@ function openAddModal() {
   document.getElementById('edit-description').value = '';
   document.getElementById('edit-cancelled').checked = false;
   document.getElementById('btn-delete-activity').style.display = 'none';
-  renderAcctSection(null);   // 新規は保存してから（保存後に「続けて会計申請を行う」を選べる）
+  acct?.renderSection(null);   // 新規は保存してから（保存後に「続けて会計申請を行う」を選べる）
   openModal('modal-edit');
 }
 
@@ -772,7 +741,7 @@ function openEditModal(id, acctOpen = false) {
   document.getElementById('edit-description').value = a.description ?? '';
   document.getElementById('edit-cancelled').checked = a.is_cancelled ?? false;
   document.getElementById('btn-delete-activity').style.display = 'inline-flex';
-  renderAcctSection(a, acctOpen);
+  acct?.renderSection(a, acctOpen);
   openModal('modal-edit');
   if (acctOpen) document.getElementById('edit-acct-wrap').scrollIntoView({ block: 'nearest' });
 }
@@ -825,13 +794,12 @@ async function saveActivity() {
   buildAttendanceSelect();
   renderActivityTable();
   // 新規追加のときだけ「続けて会計申請を行う／終了する」を選ぶ（Q7）
-  if (created && ACCT_ON) {
-    Accounting.openAfterSave({
+  if (created && acct) {
+    acct.afterCreate(created, {
       heading: '活動を追加',
       title: '活動を追加しました',
       detail: [fmtDate(created.activity_date), created.title, created.location].filter(Boolean).join('　'),
       note: '会計申請は、あとからでも活動の編集画面の「会計」から行えます。',
-      onRequest: () => requestForActivity(created),
     });
     return;
   }
@@ -842,10 +810,10 @@ async function deleteActivity() {
   if (!editingId || !_sb) return;
   const a = allActivities.find(x => x.id === editingId);
   // 会計申請がある活動は件数と「出納の記録は残る」を書き足す（止めはしない。Q9）
-  const nAcct = ACCT_ON ? acctCount(editingId) : 0;
+  const nAcct = acct ? acct.count(editingId) : 0;
   let acctNote = nAcct ? `\nこの活動には会計申請が${nAcct}件あります。削除しても、申請・出納の記録は残ります。` : '';
   // 出納のイベントに結びついた活動を消すと、結びつきも外れる（DB: on delete set null）
-  const linkedEv = ACCT_ON ? (Accounting.masters?.events ?? []).find(ev => ev.activity_id === editingId) : null;
+  const linkedEv = acct ? (Accounting.masters?.events ?? []).find(ev => ev.activity_id === editingId) : null;
   if (linkedEv) acctNote += `\n出納のイベント「${linkedEv.name}」との結びつきも外れます。`;
   if (!confirm(`「${a?.title}」を削除しますか？\n参加登録データは残ります。${acctNote}`)) return;
 
@@ -869,15 +837,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   await Promise.all([loadActivities(), loadMembers(), loadAllAttendance(),
-    ACCT_ON ? Accounting.loadMasters().catch(e => console.warn('出納のマスタを読めませんでした:', e.message)) : null]);
-  await loadAcctRequests();
+    acct ? Accounting.loadMasters().catch(e => console.warn('出納のマスタを読めませんでした:', e.message)) : null]);
+  await acct?.load();
 
   renderActivityTable();
   // 一覧の会計の印 → 編集画面の「会計」欄を開いた状態で開く
-  document.getElementById('activity-tbody').addEventListener('click', (e) => {
-    const m = e.target.closest('[data-acct-mark]');
-    if (m) openEditModal(m.dataset.acctMark, true);
-  });
+  acct?.bindMarks(document.getElementById('activity-tbody'), (id) => openEditModal(id, true));
   buildAttendanceSelect();
 
   // タブ

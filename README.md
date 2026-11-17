@@ -21,7 +21,6 @@ higasui/
     │   └── register.html   # 新規登録
     ├── scores.html         # 楽譜管理
     ├── distribution.html   # 配布・貸出管理
-    ├── repertoire.html     # 曲目リスト
     ├── ledger.html         # 出納帳
     ├── dues.html           # 団費収入
     ├── instruments.html    # 備品一覧

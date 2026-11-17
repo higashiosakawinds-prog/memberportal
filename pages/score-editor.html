@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <style>
     /* ── パスワードロック画面 ── */
@@ -604,53 +604,20 @@ let visibilityTarget = null; // 公開設定対象楽曲
 //    一覧は印だけ → 編集画面の「会計」欄 → 申請フォーム。申請できるのはこのページを開ける人（Q1）
 //    日付は今日（申請日）、イベントは今日を期間に含む使用中のイベントが1つだけのとき自動（Q8）
 // ══════════════════════════════════════
-const ACCT_ON = typeof Accounting !== 'undefined' && canDo('nav_scoreedit');
-let acctReq = {};   // score_id → 申請の要約
-// 数えるのは承認待ち・承認済みだけ（「会計」欄・印と同じ数え方）
-const acctCount = (id) => (acctReq[id] ?? []).filter(r => ['pending', 'approved'].includes(r.status)).length;
-
-let acctLoadWarned = false;
-async function loadAcctRequests(ids) {
-  if (!ACCT_ON || !_sb) return;
-  try {
-    const map = await Accounting.loadSourceRequests('score', ids ?? allScores.map(s => s.id));
-    if (ids) { ids.forEach(id => { acctReq[id] = map[id] ?? []; }); } else { acctReq = map; }
-  } catch (e) {
-    console.warn('会計申請の状況を取得できませんでした:', e.message);
-    // 読めないと印も二重申請の注意も出ないので、1回だけ知らせる
-    if (!acctLoadWarned) { acctLoadWarned = true; showToast('会計申請の状況を読み込めませんでした。二重申請にご注意ください', 'error'); }
-  }
-}
-
-// 楽曲の購入費の申請フォームを開く
-async function requestForScore(s) {
-  if (!ACCT_ON || !s) return;
-  try { await Accounting.loadMasters(); } catch (e) { Accounting.toast(Accounting.errMsg(e), 'error'); return; }
-  await loadAcctRequests([s.id]);   // 二重申請の注意は最新の状況で出す
-  Accounting.openRequest({
-    sourceType: 'score', sourceId: s.id,
+// 申請元アダプター（共通の動きは accounting.js の bindSource）。使えないとき（権限なし等）は null
+const acct = (typeof Accounting !== 'undefined' && canDo('nav_scoreedit')) ? Accounting.bindSource({
+  sourceType: 'score',
+  allIds: () => allScores.map(s => s.id),
+  describe: (s) => ({
     sourceLabel: `${s.score_number} ${s.title_ja}`,
     title: '会計申請（楽譜の購入費）',
     defaults: { type: 'expense', funding: 'advance', category: '楽譜代', description: `${s.title_ja} 楽譜購入` },
-    existing: acctReq[s.id],
     autoEventId: Accounting.eventForToday(),
     autoEventReason: '今日が期間に入っている使用中のイベントです。演奏会と関係ない購入なら「なし」に変えてください',
-    onSubmitted: async () => {
-      await loadAcctRequests([s.id]);
-      renderTable();
-      if (editingScoreId === s.id) renderAcctSection(s, true);   // 申請した行が見えるよう開いたままにする
-    },
-  });
-}
-
-function renderAcctSection(s, open = false) {
-  const wrap = document.getElementById('edit-acct-wrap');
-  wrap.hidden = !ACCT_ON || !s;
-  if (wrap.hidden) return;
-  Accounting.renderSourceSection(document.getElementById('edit-acct'), {
-    list: acctReq[s.id], open, onRequest: () => requestForScore(s),
-  });
-}
+  }),
+  isEditing: (id) => editingScoreId === id,
+  onChanged: () => renderTable(),
+}) : null;
 
 // ══════════════════════════════════════
 //  XSS対策
@@ -766,7 +733,7 @@ function renderTable() {
       </td>
       <td style="text-align:center;">
         <div style="display:flex;gap:var(--space-1);justify-content:center;align-items:center;flex-wrap:wrap;">
-          ${ACCT_ON ? Accounting.sourceMarkHtml(s.id, acctReq[s.id]) : ''}
+          ${acct?.markHtml(s.id) ?? ''}
           <button class="btn btn-sm btn-outline" onclick="openEditModal('${s.id}')">編集</button>
           <button class="btn btn-sm btn-outline" onclick="openPdfModal('${s.id}')">PDF</button>
           <button class="btn btn-sm btn-outline" onclick="openVisibilityModal('${s.id}')">閲覧</button>
@@ -797,7 +764,7 @@ async function openAddModal() {
   document.getElementById('edit-formation').value = '';
   document.getElementById('edit-no-convenience-print').checked = false;
   document.getElementById('btn-delete-score').style.display = 'none';
-  renderAcctSection(null);   // 新規は保存してから（保存後に「続けて会計申請を行う」を選べる）
+  acct?.renderSection(null);   // 新規は保存してから（保存後に「続けて会計申請を行う」を選べる）
 
   openModal('modal-edit');
 }
@@ -824,7 +791,7 @@ async function openEditModal(id, acctOpen = false) {
   document.getElementById('edit-index-alpha').value = s.index_alpha ?? '';
   document.getElementById('edit-no-convenience-print').checked = s.no_convenience_print ?? false;
   document.getElementById('btn-delete-score').style.display = 'inline-flex';
-  renderAcctSection(s, acctOpen);
+  acct?.renderSection(s, acctOpen);
 
   openModal('modal-edit');
   if (acctOpen) document.getElementById('edit-acct-wrap').scrollIntoView({ block: 'nearest' });
@@ -898,13 +865,12 @@ document.addEventListener('DOMContentLoaded', () => {
     closeModal('modal-edit');
     renderTable();
     // 新規登録のときだけ「続けて会計申請を行う／終了する」を選ぶ（Q4・Q7）
-    if (created && ACCT_ON) {
-      Accounting.openAfterSave({
+    if (created && acct) {
+      acct.afterCreate(created, {
         heading: '新規楽曲を登録',
         title: '楽曲を登録しました',
         detail: `${created.score_number}　${created.title_ja}`,
         note: '購入費の申請は、あとからでも楽曲の編集画面の「会計」から行えます。',
-        onRequest: () => requestForScore(created),
       });
       return;
     }
@@ -919,7 +885,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!target) return;
 
     // 会計申請がある楽曲は件数と「出納の記録は残る」を書き足す（止めはしない。Q9）
-    const nAcct = ACCT_ON ? acctCount(editingScoreId) : 0;
+    const nAcct = acct ? acct.count(editingScoreId) : 0;
     const acctNote = nAcct ? `\nこの楽曲には会計申請が${nAcct}件あります。削除しても、申請・出納の記録は残ります。` : '';
     if (!confirm(`「${target.title_ja}」を削除しますか？\nPDFファイルもすべて削除されます。この操作は元に戻せません。${acctNote}`)) return;
 
@@ -1676,7 +1642,7 @@ async function loadScores() {
   }
 
   allScores = data ?? [];
-  await loadAcctRequests();
+  await acct?.load();
   renderTable();
 }
 
@@ -1702,10 +1668,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ── 通常の初期化 ──
   document.getElementById('btn-add-score').addEventListener('click', openAddModal);
   // 一覧の会計の印 → 編集画面の「会計」欄を開いた状態で開く
-  document.getElementById('scores-tbody').addEventListener('click', (e) => {
-    const m = e.target.closest('[data-acct-mark]');
-    if (m) openEditModal(m.dataset.acctMark, true);
-  });
+  acct?.bindMarks(document.getElementById('scores-tbody'), (id) => openEditModal(id, true));
   document.getElementById('search-input').addEventListener('input', renderTable);
   document.getElementById('filter-formation').addEventListener('change', renderTable);
 

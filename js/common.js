@@ -111,7 +111,6 @@ const MAINTENANCE_CONFIG = {
   scores:             false,  // 楽譜一覧
   'score-editor':     false,  // 楽譜管理（編集）
   distribution:       true,  // 配布・貸出管理
-  repertoire:         true,  // 曲目リスト
   ledger:             false,  // 出納帳
   dues:               false,  // 団費登録
   'dues-admin':       false,  // 団費管理
@@ -328,16 +327,15 @@ const SiteMaintenance = (() => {
 //
 //  値の意味:
 //    ['all']  → ログイン済み全員が利用可能
-//    ['admin','librarian'] のように配列で役職を指定 → その役職のみ
+//    ['gm','librarian'] のように配列で役職を指定 → その役職のみ
+//
+//  ※ ここは画面の出し分けだけ。実際の権限は DB（RLS・RPC）で判定する
+//  ※ どこからも使われないキーは置かない（2026-11-18 に未使用の14キーを削除）
 //
 //  【団費関連権限キー一覧】
 //    nav_dues            : 「団費登録」ページをサイドバーに表示
 //    nav_dues_admin      : 「団費管理」ページをサイドバーに表示
-//    dues_view           : 団費登録ページの閲覧
 //    dues_admin          : 団費管理ページの閲覧・操作全般
-//    dues_payment_approve: QRコード承認・手動支払い変更
-//    dues_fee_edit       : 団費金額の変更
-//    dues_method_edit    : 支払い方法の変更（現金/クレジット）
 // ═══════════════════════════════════════════════════════
 const ROLE_PERMISSIONS = {
   // ── サイドバーの表示権限 ──
@@ -345,8 +343,6 @@ const ROLE_PERMISSIONS = {
   nav_members:            ['all'],
   nav_scores:             ['all'],
   nav_scoreedit:          ['gm', 'leader','subleader','librarian'],
-  nav_distribution:       ['gm', 'leader','subleader'],
-  nav_repertoire:         ['gm', 'leader','subleader'],
   nav_ledger:             ['all'],                           // 出納（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
   nav_dues:               ['all'],                           // 団費登録（全員）
   nav_dues_admin:         ['gm','leader','subleader', 'treasurer'],      // 団費管理（GM・幹部・会計のみ）
@@ -366,30 +362,17 @@ const ROLE_PERMISSIONS = {
 
   // ── 各ページの操作（編集・追加・削除）権限 ──
   // ページ内で canDo('キー名') を呼び出して判定します
-  scores_edit:            ['all'],
-  distribution_edit:      ['all'],
-  repertoire_edit:        ['all'],
-  ledger_edit:            ['all'],
   // 会計（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
   acct_manage:            ['gm', 'leader', 'subleader', 'treasurer'],  // 承認・出納帳・精算・締め・設定
   acct_reopen:            ['gm', 'leader'],                            // 月の締めの解除
 
   // 団費関連
-  dues_view:              ['all'],                           // 団費登録ページ閲覧
   dues_admin:            ['all'],      // 団費管理ページ全般
-  dues_payment_approve:   ['all'],      // QR承認・手動支払い変更
-  dues_fee_edit:          ['all'],      // 金額変更
-  dues_method_edit:       ['all'],      // 支払い方法変更
   special_measures_admin: ['gm',  'leader', 'subleader'],                   // 特例措置の承認・管理（幹部のみ）
 
   // 備品（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
   eq_manage:              ['gm', 'leader', 'subleader', 'equipment'],  // 備品・場所・QR の登録、全履歴、棚卸し、貸出
   eq_vehicle:             ['gm', 'leader', 'subleader'],               // 車両の登録・削除（持ち主が運搬係になる）
-  instruments_edit:       ['gm', 'leader', 'subleader', 'equipment'],
-  lending_edit:           ['gm', 'leader', 'subleader', 'equipment'],
-  contact_send:           ['gm','leader','subleader', 'safety'],        // 連絡送信（役職限定）
-  requests_approve:       ['all'],
-  members_edit:           ['all'],
   surveys_admin:          ['gm', 'leader','subleader'],      // アンケート作成・管理
   feedback_admin:         ['gm', 'leader','subleader','engineer'], // 要望・不具合管理（閲覧・操作）
 };
@@ -500,10 +483,6 @@ const NAV_ITEMS = [
         id: 'score-editor', permKey: 'nav_scoreedit', label: '楽譜管理', href: 'pages/score-editor.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z"/></svg>`,
       },
-      {
-        id: 'repertoire', permKey: 'nav_repertoire', label: '曲目リスト', href: 'pages/repertoire.html',
-        icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>`,
-      },
     ],
   },
   {
@@ -603,7 +582,6 @@ function getPageLabel(pageId) {
     scores:               '楽譜管理',
     'score-editor':       '楽譜管理（編集）',
     distribution:         '配布・貸出管理',
-    repertoire:           '曲目リスト',
     ledger:               '出納帳',
     dues:                 '団費登録',
     'dues-admin':         '団費管理',
