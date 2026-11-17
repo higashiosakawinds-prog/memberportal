@@ -5,14 +5,17 @@
  *   読み込み順: supabase.js → config.js → common.js → accounting.js
  *   スタイル:   css/accounting.css
  *
- *   ■ 他のページから申請する
+ *   ■ 他のページから申請する（活動登録・楽譜管理。設計書 §19）
+ *     const map = await Accounting.loadSourceRequests('activity', ids);  // { id: [{category_name, amount, status, is_mine}] }
+ *     一覧:     Accounting.sourceMarkHtml(id, map[id])               // 申請がある行だけ小さな印
+ *     編集画面: Accounting.renderSourceSection(el, { list: map[id], onRequest })
+ *     新規保存: Accounting.openAfterSave({ title, detail, onRequest }) // 続けて会計申請を行う／終了する
  *     Accounting.openRequest({
  *       sourceType: 'activity', sourceId: activity.id, sourceLabel: '11/12 練習 ○○会館',
- *       defaults: { type: 'expense', category: '会場費', entry_date: '2026-11-12', vendor: '○○会館' },
+ *       defaults: { type: 'expense', category: '会場費', vendor: '○○会館' },   // 日付は今日（申請日）
+ *       existing: map[id], autoEventId: Accounting.eventForActivity(activity.id),
  *       onSubmitted: (ids) => { ... },
  *     });
- *     const map = await Accounting.getRequestsFor('activity', [id1, id2]);  // { id: [{status, amount}] }
- *     el.innerHTML = Accounting.requestBadgesHtml(map[id], '使用料');
  *
  *   ■ 権限について
  *     画面の出し分けは canDo('acct_manage') で行うが、実際の権限は DB（RLS・RPC）で判定している。
@@ -545,7 +548,10 @@ const Accounting = (() => {
   // ════════════════════════════════════════
   //  他のページからの申請（モーダル）
   // ════════════════════════════════════════
-  async function openRequest({ sourceType, sourceId, sourceLabel, defaults = {}, title, onSubmitted } = {}) {
+  //   existing:    その申請元にすでにある申請（loadSourceRequests の1件分）。あれば二重申請の注意を出す（止めない）
+  //   autoEventId: 自動で選んだイベント。「自動」の印を付け、手動で変えたら印を消す
+  //   autoEventReason: 「自動」の印にマウスを載せたときの説明
+  async function openRequest({ sourceType, sourceId, sourceLabel, defaults = {}, title, onSubmitted, existing, autoEventId, autoEventReason } = {}) {
     try { await loadMasters(); } catch (e) { toast(errMsg(e), 'error'); return; }
     let overlay = document.getElementById('acct-request-modal');
     if (!overlay) {
@@ -560,6 +566,7 @@ const Accounting = (() => {
           </div>
           <div class="modal__body">
             <p class="acct-request-source text-muted"></p>
+            <div class="acct-request-warn" hidden></div>
             <div class="acct-request-row"></div>
             <p class="form-hint">申請は${esc(managerRolesText())}が承認すると出納帳に記録されます。</p>
           </div>
@@ -576,10 +583,32 @@ const Accounting = (() => {
     overlay.querySelector('.modal__title').textContent = title ?? '費用を申請';
     overlay.querySelector('.acct-request-source').textContent =
       sourceLabel ? `申請元: ${SOURCE_LABEL[sourceType] ?? sourceType}「${sourceLabel}」` : '';
+    // 二重申請の注意（ほかの方の申請は名前を出さない。Q2・Q11）
+    const warn = overlay.querySelector('.acct-request-warn');
+    const live = (existing ?? []).filter((r) => ['pending', 'approved'].includes(r.status));
+    warn.hidden = !live.length;
+    warn.innerHTML = live.length ? `<strong>${esc(SOURCE_NOUN[sourceType] ?? 'この申請元')}には申請が${live.length}件あります。</strong>
+      <ul>${live.map((r) => `<li>${esc(r.category_name ?? '')} ${esc(yen(r.amount))}（${esc(STATUS[r.status]?.label ?? r.status)}・${r.is_mine ? 'あなたの申請' : 'ほかの方の申請'}）</li>`).join('')}</ul>
+      同じ費用を二重に申請していないか確かめてください。別の費用なら、このまま申請できます。` : '';
     const holder = overlay.querySelector('.acct-request-row');
     holder.innerHTML = '';
-    const editor = createRowEditor({ defaults: { description: sourceLabel ?? '', ...defaults } });
+    const editor = createRowEditor({ defaults: { description: sourceLabel ?? '', ...defaults, ...(autoEventId ? { event_id: autoEventId } : {}) } });
     holder.appendChild(editor.el);
+    // イベントを自動で選んだときは「自動」の印。手動で変えたら消す
+    const evSel = editor.el.querySelector('[data-f="event_id"]');
+    if (autoEventId && evSel && evSel.value === autoEventId) {
+      const mark = document.createElement('span');
+      mark.className = 'acct-auto';
+      mark.textContent = '自動';
+      if (autoEventReason) mark.title = autoEventReason;
+      evSel.previousElementSibling?.appendChild(mark);
+      evSel.addEventListener('change', () => mark.remove(), { once: true });
+    }
+    // 他の画面からの申請では、日付が活動日などと紛れないよう「支払った日」と明記する（初期値は今日）
+    if (sourceType && sourceType !== 'manual') {
+      const dateLabel = editor.el.querySelector('[data-f="entry_date"]')?.previousElementSibling;
+      if (dateLabel) dateLabel.innerHTML = '日付（支払った日） <b class="required">*</b>';
+    }
 
     const oldBtn = overlay.querySelector('[data-submit]');
     const btn = oldBtn.cloneNode(true);           // 前回のリスナーを外す
@@ -728,7 +757,113 @@ const Accounting = (() => {
       ${rows.length ? `<p class="form-hint" style="margin-top:var(--space-2);">${rows.length}件　合計 ${esc(yen(total))}</p>` : ''}`;
   }
 
+  // ════════════════════════════════════════
+  //  別の画面（活動登録・楽譜管理）からの申請（v2.00 段階4・設計書 §19）
+  //    一覧の印 → 編集画面の「会計」欄 → 申請フォーム の3段階で出し分け、一覧を圧迫しない
+  // ════════════════════════════════════════
+  const SOURCE_NOUN = { activity: 'この活動', score: 'この楽曲', instrument: 'この備品' };
+
+  // 申請元ごとの申請の要約 { source_id: [{category_name, amount, status, is_mine}] }
+  //   ほかの人の申請も含む（名前・摘要・日付は DB が返さない）。承認待ち・承認済みだけ
+  async function loadSourceRequests(sourceType, ids) {
+    const list = Array.from(new Set((ids ?? []).filter(Boolean).map(String)));
+    const chunks = [];
+    for (let i = 0; i < list.length; i += 500) chunks.push(list.slice(i, i + 500));   // DB の上限は1回500件
+    const results = await Promise.all(chunks.map((c) => requireClient().rpc('acct_source_requests',
+      { p_source_type: sourceType, p_ids: c })));
+    const map = {};
+    for (const { data, error } of results) {
+      if (error) throw error;
+      for (const r of data ?? []) (map[r.source_id] ??= []).push(r);
+    }
+    return map;
+  }
+
+  // 一覧の印（申請がある行だけ）。「申請 2」のように件数を文字で出す（「¥2」だと金額に見えるため。団長決定 2026-11-17）
+  //   黄＝承認待ちがある／緑＝すべて承認済み
+  function sourceMarkHtml(id, list) {
+    const live = (list ?? []).filter((r) => ['pending', 'approved'].includes(r.status));
+    if (!live.length) return '';
+    const wait = live.filter((r) => r.status === 'pending').length;
+    const tip = `会計申請 ${live.length}件（${wait ? `承認待ち ${wait}` : 'すべて承認済み'}）`;
+    return `<button type="button" class="acct-src-mark ${wait ? 'acct-src-mark--wait' : 'acct-src-mark--ok'}" data-acct-mark="${esc(id)}" title="${esc(tip)}" aria-label="${esc(tip)}">申請 ${live.length}</button>`;
+  }
+
+  // 編集画面の一番下の「会計」欄。申請が無ければボタンだけ、あればたたんだ1行
+  //   opts: { list, onRequest, open, cancelled }
+  function renderSourceSection(el, { list, onRequest, open = false, cancelled = false } = {}) {
+    if (!el) return;
+    const live = (list ?? []).filter((r) => ['pending', 'approved'].includes(r.status));
+    const wait = live.filter((r) => r.status === 'pending').length;
+    const btn = '<button type="button" class="btn btn-gold btn-sm" data-acct-request>＋ 会計申請を行う</button>';
+    const cancelNote = cancelled && live.some((r) => r.status === 'approved')
+      ? '<p class="acct-src-note acct-src-note--warn">中止の活動です。承認済みの費用に返金・キャンセル料があるときは、会計担当者にお知らせください。</p>' : '';
+    el.innerHTML = !live.length ? `${cancelNote}${btn}` : `${cancelNote}
+      <details class="acct-src-box"${open ? ' open' : ''}>
+        <summary><span>会計申請 ${live.length}件${wait ? ` <span class="badge badge-warning">承認待ち ${wait}</span>` : ' <span class="badge badge-success">すべて承認済み</span>'}</span><span class="acct-src-box__toggle" aria-hidden="true"></span></summary>
+        <div class="acct-src-box__list">
+          ${live.map((r) => `<div class="acct-src-item"><span>${esc(r.category_name ?? '')} ${esc(yen(r.amount))}<span class="acct-sub">${r.is_mine ? 'あなたの申請' : 'ほかの方の申請'}</span></span>${statusBadge(r.status)}</div>`).join('')}
+          <div class="acct-src-box__foot">${btn}</div>
+          <p class="acct-src-note">自分の申請を直す・取り下げるときは、<a href="ledger.html#mine">「出納」の「自分の申請」</a>で行います。</p>
+        </div>
+      </details>`;
+    el.querySelector('[data-acct-request]')?.addEventListener('click', () => onRequest?.());
+  }
+
+  // 新規追加の「保存」のあと: 「続けて会計申請を行う／終了する」（Q7: 新規追加のときだけ使う）
+  //   heading: モーダルの見出し（元のモーダル名。例「活動を追加」）、title: 本文の太字（例「活動を追加しました」）
+  function openAfterSave({ heading, title, detail, note, onRequest } = {}) {
+    let overlay = document.getElementById('acct-saved-modal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.className = 'modal-overlay';
+      overlay.id = 'acct-saved-modal';
+      overlay.innerHTML = `
+        <div class="modal acct-saved">
+          <div class="modal__header"><h2 class="modal__title"></h2>
+            <button class="modal__close" type="button" data-close>&times;</button></div>
+          <div class="modal__body">
+            <div class="acct-saved__icon" aria-hidden="true">✓</div>
+            <p class="acct-saved__title"></p>
+            <p class="acct-saved__detail"></p>
+            <div class="acct-saved__choice">
+              <button class="btn btn-gold" type="button" data-go>続けて会計申請を行う</button>
+              <button class="btn btn-outline" type="button" data-close>終了する</button>
+            </div>
+            <p class="acct-saved__note"></p>
+          </div>
+        </div>`;
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay || e.target.closest('[data-close]')) overlay.classList.remove('open');
+      });
+      document.body.appendChild(overlay);
+    }
+    overlay.querySelector('.modal__title').textContent = heading ?? '保存しました';
+    overlay.querySelector('.acct-saved__title').textContent = title ?? '保存しました';
+    overlay.querySelector('.acct-saved__detail').textContent = detail ?? '';
+    overlay.querySelector('.acct-saved__note').textContent = note ?? '';
+    const old = overlay.querySelector('[data-go]');
+    const go = old.cloneNode(true);               // 前回のリスナーを外す
+    old.replaceWith(go);
+    go.addEventListener('click', () => { overlay.classList.remove('open'); onRequest?.(); });
+    overlay.classList.add('open');
+  }
+
+  // イベントの自動選択
+  //   活動: その活動に結びつけた使用中のイベント（本番だけ・1イベント1活動。Q6）。期間では決めない
+  //   楽譜: 今日を期間に含む使用中のイベントが1つだけのとき（Q8）。期間の無いイベントは対象外
+  function eventForActivity(activityId) {
+    return masters?.events.find((e) => e.is_active && e.activity_id === activityId)?.id ?? null;
+  }
+  function eventForToday() {
+    const t = todayStr();
+    const hit = (masters?.events ?? []).filter((e) => e.is_active && e.start_date && e.end_date
+      && e.start_date <= t && t <= e.end_date);
+    return hit.length === 1 ? hit[0].id : null;
+  }
+
   return {
+    loadSourceRequests, sourceMarkHtml, renderSourceSection, openAfterSave, eventForActivity, eventForToday,
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
     parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown, onModalClose,
