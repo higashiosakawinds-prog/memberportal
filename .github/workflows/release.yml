@@ -1,6 +1,9 @@
 # main に push されるたびに版数を +0.01 して、タグ・自動コミットを作る。
 #  - 版数は最新の alpha-X.YY タグから決める（タグが無い最初の1回は 1.00 のまま、タグだけ付ける）。
-#  - 大きく上げたいときは、手動でタグ alpha-2.00 を作る → 次の push で 2.01 になる。
+#  - 大きく上げたいとき（2.00・3.00 など）は、main に入れる前に js/config.js の APP_VERSION を
+#    その版数に書き換えておく。最新タグより大きければ、+0.01 せずにその版数でリリースする。
+#    （それ以外のときは APP_VERSION を手で触らない。上書きされる）
+#  - .99 の次は繰り上がる（1.99 → 2.00）。
 #  - 自動コミットは GITHUB_TOKEN で push するので、このワークフローは再実行されない。
 name: release-version
 
@@ -28,12 +31,15 @@ jobs:
         id: ver
         run: |
           last=$(git tag -l 'alpha-*' | sed 's/^alpha-//' | sort -V | tail -1)
+          cur=$(sed -n "s/^const APP_VERSION = '\([0-9]*\.[0-9]*\)';.*/\1/p" js/config.js)
           if [ -z "$last" ]; then
             next="1.00"; bump=false
+          elif [ -n "$cur" ] && [ "$cur" != "$last" ] && [ "$(printf '%s\n%s\n' "$last" "$cur" | sort -V | tail -1)" = "$cur" ]; then
+            next="$cur"; bump=true   # 手動での大きな版上げ（config.js に書かれた版数を採用）
           else
-            major=${last%%.*}; minor=${last#*.}
-            minor=$(printf '%02d' $((10#$minor + 1)))
-            next="$major.$minor"; bump=true
+            major=${last%%.*}; minor=$((10#${last#*.} + 1))
+            if [ "$minor" -ge 100 ]; then major=$((major + 1)); minor=0; fi
+            next="$major.$(printf '%02d' $minor)"; bump=true
           fi
           echo "next=$next" >> "$GITHUB_OUTPUT"
           echo "bump=$bump" >> "$GITHUB_OUTPUT"
@@ -55,8 +61,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ '${{ steps.ver.outputs.bump }}' = 'true' ]; then
             git add js/config.js sw.js
-            git commit -m "chore: release α $v [skip ci]"
-            git push origin HEAD:main
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: release α $v [skip ci]"
+              git push origin HEAD:main
+            fi
           fi
           git tag "alpha-$v"
           git push origin "alpha-$v"
