@@ -19,20 +19,22 @@
 
     <div class="page-header fade-in">
       <div>
-        <p class="page-header__eyebrow">ACCOUNTING</p>
-        <h1 class="page-header__title">出納</h1>
+        <p class="page-header__eyebrow" id="page-eyebrow">ACCOUNTING</p>
+        <h1 class="page-header__title" id="page-title">会計申請</h1>
       </div>
       <div class="page-header__actions">
         <button class="btn btn-outline" id="btn-reload" type="button">更新</button>
       </div>
     </div>
 
+    <div class="acct-src-note--warn" id="admin-hint" hidden>承認・出納帳・立替の一覧・月の締め・設定は、サイドバーの「<a href="accounting.html">会計管理</a>」から開きます。</div>
+
     <nav class="acct-tabs" id="tabs">
-      <button class="acct-tab" data-tab="submit"  type="button">申請する</button>
-      <button class="acct-tab" data-tab="mine"    type="button">自分の申請 <span class="acct-tab__count" id="cnt-mine" hidden></span></button>
+      <button class="acct-tab" data-tab="submit"  type="button" data-member>申請する</button>
+      <button class="acct-tab" data-tab="mine"    type="button" data-member>自分の申請 <span class="acct-tab__count" id="cnt-mine" hidden></span></button>
       <button class="acct-tab" data-tab="pending" type="button" data-mgr hidden>承認待ち <span class="acct-tab__count" id="cnt-pending" hidden></span></button>
       <button class="acct-tab" data-tab="ledger"  type="button" data-mgr hidden>出納帳</button>
-      <button class="acct-tab" data-tab="reimb"   type="button" data-mgr hidden>立替精算 <span class="acct-tab__count" id="cnt-reimb" hidden></span></button>
+      <button class="acct-tab" data-tab="reimb"   type="button" data-mgr hidden>立替の一覧 <span class="acct-tab__count" id="cnt-reimb" hidden></span></button>
       <button class="acct-tab" data-tab="close"   type="button" data-mgr hidden>月の締め</button>
       <button class="acct-tab" data-tab="settings" type="button" data-mgr hidden>設定</button>
     </nav>
@@ -129,10 +131,11 @@
       </div>
     </section>
 
-    <!-- ═════ 立替精算 ═════ -->
+    <!-- ═════ 立替の一覧（v2.00 §20: 現金は「現金の受け渡し」の QR で返す） ═════ -->
     <section class="acct-panel" data-panel="reimb" hidden>
       <p class="form-hint" style="margin-bottom:var(--space-3);">
-        お金を返した立替の行を押して選び、「精算済みにする」を押してください。ご自身の立替は選べません（別の会計管理者が行います）。
+        承認済みで、まだ返していない立替です。<b>現金で返すときは「現金で渡す」</b>を押し、現金の受け渡しの QR で渡してください（本人が受け取りを記録し、自動で精算済みになります）。
+        振込などで返したときだけ、行を押して選び「振込などで精算済みにする」を押してください（受け取った本人の記録は残りません）。ご自身の立替は選べません（別の会計管理者が行います）。
       </p>
       <div class="acct-table-wrap">
         <table class="acct-table">
@@ -144,7 +147,7 @@
         <span class="acct-select-bar__info"><strong id="rb-sel-count">0</strong> 件を選択中　<strong id="rb-sel-total">¥0</strong></span>
         <label class="acct-select-bar__opt">支払った口座 <select class="form-control" id="rb-account"></select></label>
         <label class="acct-select-bar__opt">精算日 <input type="date" class="form-control" id="rb-date"></label>
-        <span class="acct-select-bar__go"><button class="btn btn-gold" id="btn-settle" type="button" disabled>精算済みにする</button></span>
+        <span class="acct-select-bar__go"><button class="btn btn-outline" id="btn-settle" type="button" disabled>振込などで精算済みにする</button></span>
       </div>
     </section>
 
@@ -331,6 +334,10 @@ const A = Accounting;
 const esc = escHtml;
 const toast = A.toast;
 const MGR = A.isManager();
+// 会計管理から開いたとき（?view=admin）だけ管理のタブを出す。サイドバーの「会計申請」からは申請・自分の申請だけ（v2.00 §20）
+const PARAMS = new URLSearchParams(location.search);
+const ADMIN = MGR && PARAMS.get('view') === 'admin';
+const MEMBER_TABS = ['submit', 'mine'];
 const ME = A.me();
 
 const S = {
@@ -399,8 +406,9 @@ const photoCell = (e) => {
 const fundingText = (e) => {
   if (e.type === 'transfer') return `${esc(e.account_name ?? '')} → ${esc(e.to_account_name ?? '')}`;
   if (e.funding === 'advance') {
+    const via = e.reimb_paid_via === 'qr' ? `・QR で本人が受け取り（渡した人: ${esc(e.settled_by_name ?? '')}）` : e.reimb_paid_via === 'manual' ? '・手入力' : '';
     return `立替: ${esc(e.payer_name ?? '')} ${A.reimbBadge(e.reimb_status)}`
-      + (e.reimb_status === 'settled' ? `<span class="acct-sub">${esc(e.settled_date)} ${esc(e.settled_account_name ?? '')}から精算</span>` : '');
+      + (e.reimb_status === 'settled' ? `<span class="acct-sub">${esc(e.settled_date)} ${esc(e.settled_account_name ?? '')}から精算${via}</span>` : '');
   }
   return esc(e.account_name ?? '（未指定）');
 };
@@ -456,6 +464,7 @@ async function loadAll() {
   }
   renderCounts();
   renderTab();
+  refreshSidebarCounts(true);
 }
 
 function renderCounts() {
@@ -471,11 +480,12 @@ function renderCounts() {
 //  タブ
 // ════════════════════════════════════════
 function setTab(tab) {
-  if (!MGR && !['submit', 'mine'].includes(tab)) tab = 'submit';
+  if (ADMIN) { if (MEMBER_TABS.includes(tab) || !tab) tab = 'pending'; }
+  else if (!MEMBER_TABS.includes(tab)) tab = 'submit';
   S.tab = tab;
   document.querySelectorAll('.acct-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.acct-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
-  history.replaceState(null, '', `#${tab}`);
+  history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
   renderTab();
 }
 function renderTab() {
@@ -596,6 +606,8 @@ async function submitAll() {
       { onProgress: (d, t) => { btn.textContent = `写真を送信中… ${d}/${t}`; } });
     if (res.photoErrors.length) {
       toast(`${rows.length}件を申請しました。写真${res.photoErrors.length}枚を送れませんでした。「自分の申請」から追加してください（${res.photoErrors[0].message}）`, 'error');
+    } else if (rows.some((r) => r.data.funding === 'advance')) {
+      toast(`${rows.length}件を申請しました。立て替えたお金は、承認されたら練習日に会計から現金で受け取れます（「団費・精算」の画面で会計の QR を読み取ります）`, 'success');
     } else {
       toast(`${rows.length}件を申請しました。承認されると出納帳に記録されます`, 'success');
     }
@@ -1007,7 +1019,9 @@ function renderReimb() {
       const head = e.payer_id !== lastPayer;
       lastPayer = e.payer_id;
       const self = e.payer_id === ME;
-      return `${head ? `<tr class="acct-group"><td colspan="6">${esc(e.payer_name ?? '')}　未精算の合計 ${esc(A.yen(totals[e.payer_id]))}</td></tr>` : ''}
+      const give = self ? '<span class="acct-sub" style="display:inline;">（ご自身の分は別の会計管理者から受け取ってください）</span>'
+        : `<a class="btn btn-sm btn-gold" style="margin-left:8px;" href="cash-desk.html?member=${encodeURIComponent(e.payer_id)}#give">現金で渡す</a>`;
+      return `${head ? `<tr class="acct-group"><td colspan="6">${esc(e.payer_name ?? '')}　未精算の合計 ${esc(A.yen(totals[e.payer_id]))} ${give}</td></tr>` : ''}
         <tr class="${self ? '' : 'acct-selectable'}">
           ${pickCell(e.id, self ? 'ご自身の立替' : '')}
           ${td('立て替えた人', esc(e.payer_name ?? ''))}
@@ -1024,7 +1038,7 @@ async function settleSelected() {
   const ids = selectedIds('rb-tbody');
   if (!ids.length) { toast('精算する立替を選んでください', 'error'); return; }
   const total = ids.reduce((s, id) => s + (findEntry(id)?.amount ?? 0), 0);
-  if (!confirm(`${ids.length}件（合計 ${A.yen(total)}）を精算済みにしますか？`)) return;
+  if (!confirm(`振込などで返した ${ids.length}件（合計 ${A.yen(total)}）を精算済みにしますか？\n（現金で渡すときは「現金で渡す」から QR で渡してください。ここで記録すると受け取った本人の記録は残りません）`)) return;
   const { data, error } = await _sb.rpc('acct_settle', { p_ids: ids, p_account_id: byId('rb-account').value, p_date: byId('rb-date').value });
   if (error) { toast(A.errMsg(error), 'error'); return; }
   toast(`${data}件を精算済みにしました`, 'success');
@@ -1063,7 +1077,11 @@ function updateCloseDiff() {
   el.textContent = cnt === '' || isNaN(book) ? '—' : A.yen(Number(cnt) - book);
 }
 function renderClose() {
-  if (!byId('cl-month').value) { byId('cl-month').value = prevMonthStr(); loadClosePreview(); }
+  if (!byId('cl-month').value) {
+    const m = PARAMS.get('month');
+    byId('cl-month').value = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : prevMonthStr();
+    loadClosePreview();
+  }
   const owner = canDo('acct_reopen');
   const latestClosed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort().pop();
   const tb = byId('cl-tbody');
@@ -1179,7 +1197,16 @@ const intOrNull = (v) => (v === '' ? null : Math.max(0, Math.round(Number(v))));
 // ════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', async () => {
   if (!_sb || !getSessionUser()) return;           // 未ログインは common.js が案内を出す
-  document.querySelectorAll('[data-mgr]').forEach((el) => { el.hidden = !MGR; });
+  document.querySelectorAll('[data-mgr]').forEach((el) => { el.hidden = !ADMIN; });
+  document.querySelectorAll('[data-member]').forEach((el) => { el.hidden = ADMIN; });
+  if (ADMIN) {
+    byId('page-eyebrow').textContent = 'ACCOUNTING · ADMIN';
+    byId('page-title').textContent = '出納';
+    document.title = '出納 — 東大阪吹奏楽団';
+    A.renderWorkNav('ledger');
+  } else if (MGR) {
+    byId('admin-hint').hidden = false;
+  }
   byId('submit-approver').textContent = A.managerRolesText();
 
   byId('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
@@ -1263,7 +1290,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   } catch { return; }
   restoreDraft();
   const hash = location.hash.replace('#', '');
-  setTab(hash || (MGR && S.entries.some((e) => e.status === 'pending') ? 'pending' : 'submit'));
+  setTab(hash || (ADMIN ? 'pending' : 'submit'));
 });
 </script>
 </body>
