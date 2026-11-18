@@ -111,9 +111,11 @@ const MAINTENANCE_CONFIG = {
   scores:             false,  // 楽譜一覧
   'score-editor':     false,  // 楽譜管理（編集）
   distribution:       true,  // 配布・貸出管理
-  ledger:             false,  // 出納帳
-  dues:               false,  // 団費登録
+  ledger:             false,  // 会計申請（出納帳）
+  dues:               false,  // 団費・精算
   'dues-admin':       false,  // 団費管理
+  accounting:         false,  // 会計管理（入口・v2.00）
+  'cash-desk':        false,  // 現金の受け渡し（v2.00）
   instruments:        false,  // 備品一覧
   'instrument-lending': false, // 貸出（誓約書）
   equipment:          false,  // 備品管理（入口・v2.00）
@@ -332,9 +334,10 @@ const SiteMaintenance = (() => {
 //  ※ ここは画面の出し分けだけ。実際の権限は DB（RLS・RPC）で判定する
 //  ※ どこからも使われないキーは置かない（2026-11-18 に未使用の14キーを削除）
 //
-//  【団費関連権限キー一覧】
-//    nav_dues            : 「団費登録」ページをサイドバーに表示
-//    nav_dues_admin      : 「団費管理」ページをサイドバーに表示
+//  【会計・団費の権限キー一覧】（v2.00 §20: サイドバーは立場で分ける）
+//    nav_ledger          : 「会計申請」（全員）
+//    nav_dues            : 「団費・精算」（全員）
+//    nav_acct_admin      : 「会計管理」（会計管理者。団費管理・現金の受け渡しはここから開く）
 //    dues_admin          : 団費管理ページの閲覧・操作全般
 // ═══════════════════════════════════════════════════════
 const ROLE_PERMISSIONS = {
@@ -343,9 +346,9 @@ const ROLE_PERMISSIONS = {
   nav_members:            ['all'],
   nav_scores:             ['all'],
   nav_scoreedit:          ['gm', 'leader','subleader','librarian'],
-  nav_ledger:             ['all'],                           // 出納（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
-  nav_dues:               ['all'],                           // 団費登録（全員）
-  nav_dues_admin:         ['gm','leader','subleader', 'treasurer'],      // 団費管理（GM・幹部・会計のみ）
+  nav_ledger:             ['all'],                           // 会計申請（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
+  nav_dues:               ['all'],                           // 団費・精算（全員）
+  nav_acct_admin:         ['gm','leader','subleader', 'treasurer'],      // 会計管理（GM・幹部・会計のみ）
   nav_instruments:        ['all'],                                       // 備品一覧（全員）
   nav_instrument_lending: ['gm', 'leader','subleader','equipment'],       // 貸出（誓約書）
   nav_equipment:          ['all'],                                       // 備品管理（入口。中の作業は下の権限で出し分け）
@@ -367,7 +370,7 @@ const ROLE_PERMISSIONS = {
   acct_reopen:            ['gm', 'leader'],                            // 月の締めの解除
 
   // 団費関連
-  dues_admin:            ['all'],      // 団費管理ページ全般
+  dues_admin:            ['gm', 'leader', 'subleader', 'treasurer'],   // 団費管理ページ全般（K-03: v2.00 で会計管理者のみに）
   special_measures_admin: ['gm',  'leader', 'subleader'],                   // 特例措置の承認・管理（幹部のみ）
 
   // 備品（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
@@ -490,16 +493,17 @@ const NAV_ITEMS = [
     label: '会計',
     items: [
       {
-        id: 'ledger', permKey: 'nav_ledger', label: '出納帳', href: 'pages/ledger.html',
+        id: 'ledger', permKey: 'nav_ledger', label: '会計申請', href: 'pages/ledger.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0118 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>`,
       },
       {
-        id: 'dues', permKey: 'nav_dues', label: '団費登録', href: 'pages/dues.html',
+        id: 'dues', permKey: 'nav_dues', label: '団費・精算', href: 'pages/dues.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"/></svg>`,
       },
       {
-        // ★ 新規追加：団費管理ページ（GM・幹部・会計のみ表示）
-        id: 'dues-admin', permKey: 'nav_dues_admin', label: '団費管理', href: 'pages/dues-admin.html',
+        // v2.00 §20: 会計管理者の入口。現金の受け渡し・団費管理・出納の管理タブはここから開く（accounting.html で作業を選ぶ）
+        id: 'accounting', permKey: 'nav_acct_admin', label: '会計管理', href: 'pages/accounting.html',
+        activeFor: ['cash-desk', 'dues-admin'],
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7.5l3 4.5m0 0l3-4.5M12 12v5.25M15 12H9m6 3H9m12-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
       },
     ],
@@ -582,9 +586,11 @@ function getPageLabel(pageId) {
     scores:               '楽譜管理',
     'score-editor':       '楽譜管理（編集）',
     distribution:         '配布・貸出管理',
-    ledger:               '出納帳',
-    dues:                 '団費登録',
+    ledger:               '会計申請',
+    dues:                 '団費・精算',
     'dues-admin':         '団費管理',
+    accounting:           '会計管理',
+    'cash-desk':          '現金の受け渡し',
     instruments:          '備品一覧',
     'instrument-lending': '貸出（誓約書）',
     equipment:            '備品管理',
@@ -949,6 +955,9 @@ function renderSidebar() {
   if (!sidebar) return;
 
   const currentPageId = getCurrentPageId();
+  // 出納（ledger.html）を会計管理から開いたとき（?view=admin）は「会計管理」を選んだ状態にする（v2.00 §20）
+  const navPageId = (currentPageId === 'ledger' && new URLSearchParams(window.location.search).get('view') === 'admin')
+    ? 'accounting' : currentPageId;
   const isRoot = !window.location.pathname.includes('/pages/');
   const rootPrefix = isRoot ? '' : '../';
 
@@ -968,7 +977,7 @@ function renderSidebar() {
             : '';
           return `
           <a href="${rootPrefix}${item.href}"
-             class="sidebar-item ${item.id === currentPageId || item.activeFor?.includes(currentPageId) ? 'active' : ''}"
+             class="sidebar-item ${item.id === navPageId || item.activeFor?.includes(navPageId) ? 'active' : ''}"
              data-page="${item.id}">
             ${item.icon}
             <span>${item.label}</span>
@@ -1015,6 +1024,96 @@ function renderSidebar() {
   `;
 
   sidebar.innerHTML = html;
+  refreshSidebarCounts();
+}
+
+// ─────────────────────────────────────────
+// サイドバーの件数の印（v2.00 §20）
+//   「団費・精算」＝自分が今受け取れるお金（返金・キャッシュバック・今日までの承認済み立替）の件数
+//                   元の団費がまだ確定していない返金は数えない（会計管理者が渡せないため。dues.html と同じ）
+//   「会計管理」　＝会計管理者がやること（承認待ちの申請＋現金で渡す人数）
+//                   渡す人数の数え方は cash-desk.html・accounting.html と同じ（ご自身あて・未確定の返金・ご自身が整理で作った返金を除く）
+//   表示のためだけ。権限・業務ルールは DB（RLS・RPC）が判定する。取得に失敗したら何も出さない
+//   1分だけ sessionStorage に置き、ページを移るたびの問い合わせを減らす（force=true で読み直す）
+// ─────────────────────────────────────────
+const SIDEBAR_COUNT_TTL_MS = 60 * 1000;
+
+// 返金が参照している支払いのうち、確定済みの id（参照している分だけを読む）
+async function confirmedPaymentIds(refunds) {
+  const ids = [...new Set(refunds.map((r) => r.payment_id).filter(Boolean))];
+  if (!ids.length) return new Set();
+  const { data, error } = await _sb.from('dues_payments').select('id,status').in('id', ids);
+  if (error) throw error;
+  return new Set((data ?? []).filter((p) => p.status === 'confirmed').map((p) => p.id));
+}
+const refundReady = (r, confirmed) => !r.payment_id || confirmed.has(r.payment_id);
+
+async function fetchSidebarCounts(userId) {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const counts = {};
+
+  if (canDo('nav_dues')) {
+    const [rf, ad] = await Promise.all([
+      _sb.from('dues_refunds').select('id,payment_id').eq('member_id', userId).eq('status', 'pending'),
+      _sb.from('acct_entries_view').select('id', { count: 'exact', head: true })
+        .eq('payer_id', userId).eq('status', 'approved').eq('reimb_status', 'unsettled').lte('entry_date', today),
+    ]);
+    if (rf.error || ad.error) throw (rf.error || ad.error);
+    const confirmed = await confirmedPaymentIds(rf.data ?? []);
+    counts.dues = (rf.data ?? []).filter((r) => refundReady(r, confirmed)).length + (ad.count ?? 0);
+  }
+
+  if (canDo('nav_acct_admin')) {
+    const [pe, rf, ad] = await Promise.all([
+      _sb.from('acct_entries_view').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      _sb.from('dues_refunds').select('member_id,payment_id,source,created_by').eq('status', 'pending').neq('member_id', userId),
+      _sb.from('acct_entries_view').select('payer_id').eq('status', 'approved').eq('reimb_status', 'unsettled')
+        .neq('payer_id', userId).lte('entry_date', today),
+    ]);
+    const err = [pe, rf, ad].find((r) => r.error)?.error;
+    if (err) throw err;
+    const refunds = (rf.data ?? []).filter((r) => !(r.source === 'adjust' && r.created_by === userId));
+    const confirmed = await confirmedPaymentIds(refunds);
+    const give = new Set();
+    refunds.filter((r) => refundReady(r, confirmed)).forEach((r) => give.add(r.member_id));
+    (ad.data ?? []).forEach((e) => give.add(e.payer_id));
+    counts.accounting = (pe.count ?? 0) + give.size;
+  }
+  return counts;
+}
+
+function paintSidebarCounts(counts) {
+  document.querySelectorAll('#sidebar .sidebar-badge--count').forEach((el) => el.remove());
+  Object.entries(counts || {}).forEach(([page, n]) => {
+    if (!(n > 0)) return;
+    const item = document.querySelector(`#sidebar .sidebar-item[data-page="${page}"]`);
+    if (!item) return;
+    const badge = document.createElement('span');
+    badge.className = 'sidebar-badge sidebar-badge--count';
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.setAttribute('aria-label', `${n}件`);
+    item.appendChild(badge);
+  });
+}
+
+async function refreshSidebarCounts(force = false) {
+  try {
+    const user = getSessionUser();
+    if (!user?.id || typeof _sb === 'undefined' || !_sb) return;
+    const key = `hs_sidebar_counts_${user.id}`;
+    if (!force) {
+      try {
+        const c = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (c && Date.now() - c.at < SIDEBAR_COUNT_TTL_MS) { paintSidebarCounts(c.counts); return; }
+      } catch { /* 読めなければ取得する */ }
+    }
+    const counts = await fetchSidebarCounts(user.id);
+    try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), counts })); } catch { /* 保存できなくても表示はする */ }
+    paintSidebarCounts(counts);
+  } catch (e) {
+    console.warn('サイドバーの件数を取得できませんでした', e);
+  }
 }
 
 // ─────────────────────────────────────────

@@ -953,7 +953,40 @@ const Accounting = (() => {
     };
   }
 
+  // ════════════════════════════════════════
+  //  会計管理（v2.00 §20）: 作業の切り替え・運搬係のキャッシュバックの自動作成
+  //    入口は accounting.html。出納帳・団費管理はタブのまま、URL でタブを指定して開く
+  // ════════════════════════════════════════
+  const WORKS = [
+    { id: 'cash-desk',  href: 'cash-desk.html',               label: '現金の受け渡し' },
+    { id: 'ledger',     href: 'ledger.html?view=admin#pending', label: '出納（承認・出納帳・立替・締め）' },
+    { id: 'dues-admin', href: 'dues-admin.html#status',       label: '団費（状況・月末の確認・計上・督促）' },
+  ];
+  // 画面の上に「会計管理 › 作業」の切り替えを出す（備品管理と同じ形）。会計管理者だけ
+  function renderWorkNav(currentId) {
+    if (!isManager()) return;
+    const main = document.querySelector('.main-content');
+    if (!main || document.getElementById('acct-worknav')) return;
+    const nav = document.createElement('nav');
+    nav.id = 'acct-worknav';
+    nav.className = 'acct-worknav';
+    nav.setAttribute('aria-label', '会計管理の作業');
+    nav.innerHTML = `<a class="acct-worknav__home" href="accounting.html">‹ 会計管理</a>${WORKS.map((w) => `
+      <a class="acct-worknav__item${w.id === currentId ? ' is-active' : ''}" href="${w.href}"${w.id === currentId ? ' aria-current="page"' : ''}>${esc(w.label)}</a>`).join('')}`;
+    main.prepend(nav);
+  }
+  // 終わった月の運搬係のキャッシュバックを作る（何度呼んでも同じ月は1回。DB が月末の時点の運搬係で決める）
+  //   失敗しても画面の表示は止めない（次に開いたときにまた作られる）
+  async function syncCarrierCashbacks() {
+    try {
+      const { data, error } = await requireClient().rpc('dues_sync_carrier_cashbacks');
+      if (error) { console.warn('キャッシュバックの自動作成に失敗', error); return 0; }
+      return Number(data || 0);
+    } catch (e) { console.warn(e); return 0; }
+  }
+
   return {
+    WORKS, renderWorkNav, syncCarrierCashbacks,
     bindSource, eventForActivity, eventForToday,
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
