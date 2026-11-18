@@ -6,7 +6,8 @@
   <title>楽譜管理— 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="../css/accounting.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <style>
     /* ── パスワードロック画面 ── */
@@ -400,6 +401,12 @@
         <textarea id="edit-notes" class="form-control" rows="3" placeholder="演奏会用、選曲候補 など"></textarea>
       </div>
 
+      <!-- 会計（既存の楽曲だけ。購入費の申請は共通の申請フォームで行う） -->
+      <div id="edit-acct-wrap" hidden>
+        <p class="section-label">会計</p>
+        <div id="edit-acct"></div>
+      </div>
+
     </div>
     <div class="modal__footer" style="justify-content:space-between;">
       <button class="btn btn-danger" id="btn-delete-score" style="display:none;">
@@ -565,6 +572,7 @@
 <script src="../js/supabase.js"></script>
 <script src="../js/config.js"></script>
 <script src="../js/common.js"></script>
+<script src="../js/accounting.js"></script>
 <script>
 // ══════════════════════════════════════
 //  定数
@@ -590,6 +598,26 @@ let allScores      = [];
 let editingScoreId = null;  // 編集中楽曲ID（null=新規）
 let pdfTargetScore = null;  // PDF管理対象楽曲
 let visibilityTarget = null; // 公開設定対象楽曲
+
+// ══════════════════════════════════════
+//  会計申請（v2.00 段階4・設計書 §19）
+//    一覧は印だけ → 編集画面の「会計」欄 → 申請フォーム。申請できるのはこのページを開ける人（Q1）
+//    日付は今日（申請日）、イベントは今日を期間に含む使用中のイベントが1つだけのとき自動（Q8）
+// ══════════════════════════════════════
+// 申請元アダプター（共通の動きは accounting.js の bindSource）。使えないとき（権限なし等）は null
+const acct = (typeof Accounting !== 'undefined' && canDo('nav_scoreedit')) ? Accounting.bindSource({
+  sourceType: 'score',
+  allIds: () => allScores.map(s => s.id),
+  describe: (s) => ({
+    sourceLabel: `${s.score_number} ${s.title_ja}`,
+    title: '会計申請（楽譜の購入費）',
+    defaults: { type: 'expense', funding: 'advance', category: '楽譜代', description: `${s.title_ja} 楽譜購入` },
+    autoEventId: Accounting.eventForToday(),
+    autoEventReason: '今日が期間に入っている使用中のイベントです。演奏会と関係ない購入なら「なし」に変えてください',
+  }),
+  isEditing: (id) => editingScoreId === id,
+  onChanged: () => renderTable(),
+}) : null;
 
 // ══════════════════════════════════════
 //  XSS対策
@@ -704,7 +732,8 @@ function renderTable() {
           : `<span class="badge" style="background:var(--gray-200);color:var(--gray-500);">非公開</span>`}
       </td>
       <td style="text-align:center;">
-        <div style="display:flex;gap:var(--space-1);justify-content:center;flex-wrap:wrap;">
+        <div style="display:flex;gap:var(--space-1);justify-content:center;align-items:center;flex-wrap:wrap;">
+          ${acct?.markHtml(s.id) ?? ''}
           <button class="btn btn-sm btn-outline" onclick="openEditModal('${s.id}')">編集</button>
           <button class="btn btn-sm btn-outline" onclick="openPdfModal('${s.id}')">PDF</button>
           <button class="btn btn-sm btn-outline" onclick="openVisibilityModal('${s.id}')">閲覧</button>
@@ -735,6 +764,7 @@ async function openAddModal() {
   document.getElementById('edit-formation').value = '';
   document.getElementById('edit-no-convenience-print').checked = false;
   document.getElementById('btn-delete-score').style.display = 'none';
+  acct?.renderSection(null);   // 新規は保存してから（保存後に「続けて会計申請を行う」を選べる）
 
   openModal('modal-edit');
 }
@@ -742,7 +772,8 @@ async function openAddModal() {
 // ══════════════════════════════════════
 //  既存楽曲の編集フォームを開く
 // ══════════════════════════════════════
-async function openEditModal(id) {
+// acctOpen: 一覧の印から開いたときは「会計」欄を開いた状態にする
+async function openEditModal(id, acctOpen = false) {
   const s = allScores.find(x => x.id === id);
   if (!s) return;
 
@@ -760,8 +791,10 @@ async function openEditModal(id) {
   document.getElementById('edit-index-alpha').value = s.index_alpha ?? '';
   document.getElementById('edit-no-convenience-print').checked = s.no_convenience_print ?? false;
   document.getElementById('btn-delete-score').style.display = 'inline-flex';
+  acct?.renderSection(s, acctOpen);
 
   openModal('modal-edit');
+  if (acctOpen) document.getElementById('edit-acct-wrap').scrollIntoView({ block: 'nearest' });
 }
 
 // ══════════════════════════════════════
@@ -797,6 +830,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     let scoreId = editingScoreId;
+    let created = null;
 
     if (!editingScoreId) {
       // 新規登録
@@ -814,6 +848,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       scoreId = data.id;
       allScores.push(data);
+      created = data;
     } else {
       // 既存更新
       const { error } = await _sb.from('scores2').update(payload).eq('id', editingScoreId);
@@ -828,8 +863,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btn.disabled = false; btn.textContent = '保存する';
     closeModal('modal-edit');
-    showToast(editingScoreId ? '楽曲情報を更新しました' : '楽曲を登録しました', 'success');
     renderTable();
+    // 新規登録のときだけ「続けて会計申請を行う／終了する」を選ぶ（Q4・Q7）
+    if (created && acct) {
+      acct.afterCreate(created, {
+        heading: '新規楽曲を登録',
+        title: '楽曲を登録しました',
+        detail: `${created.score_number}　${created.title_ja}`,
+        note: '購入費の申請は、あとからでも楽曲の編集画面の「会計」から行えます。',
+      });
+      return;
+    }
+    showToast(editingScoreId ? '楽曲情報を更新しました' : '楽曲を登録しました', 'success');
   });
 
   // ── 削除ボタン ──
@@ -839,7 +884,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const target = allScores.find(x => x.id === editingScoreId);
     if (!target) return;
 
-    if (!confirm(`「${target.title_ja}」を削除しますか？\nPDFファイルもすべて削除されます。この操作は元に戻せません。`)) return;
+    // 会計申請がある楽曲は件数と「出納の記録は残る」を書き足す（止めはしない。Q9）
+    const nAcct = acct ? acct.count(editingScoreId) : 0;
+    const acctNote = nAcct ? `\nこの楽曲には会計申請が${nAcct}件あります。削除しても、申請・出納の記録は残ります。` : '';
+    if (!confirm(`「${target.title_ja}」を削除しますか？\nPDFファイルもすべて削除されます。この操作は元に戻せません。${acctNote}`)) return;
 
     const btn = document.getElementById('btn-delete-score');
     btn.disabled = true; btn.textContent = '削除中…';
@@ -1594,6 +1642,7 @@ async function loadScores() {
   }
 
   allScores = data ?? [];
+  await acct?.load();
   renderTable();
 }
 
@@ -1618,6 +1667,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── 通常の初期化 ──
   document.getElementById('btn-add-score').addEventListener('click', openAddModal);
+  // 一覧の会計の印 → 編集画面の「会計」欄を開いた状態で開く
+  acct?.bindMarks(document.getElementById('scores-tbody'), (id) => openEditModal(id, true));
   document.getElementById('search-input').addEventListener('input', renderTable);
   document.getElementById('filter-formation').addEventListener('change', renderTable);
 

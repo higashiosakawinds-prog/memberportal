@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="site-header" id="site-header"></header>
@@ -196,16 +196,21 @@
           <input class="form-control acct-span-2" id="ev-name" placeholder="イベント名（例：第50回定期演奏会）" maxlength="80">
           <input type="date" class="form-control" id="ev-start" title="開始日" aria-label="開始日">
           <input type="date" class="form-control" id="ev-end" title="終了日" aria-label="終了日">
+          <select class="form-control acct-span-2" id="ev-activity" aria-label="対応する活動（本番）" title="この活動からの会計申請に、自動でこのイベントが付きます"></select>
           <input type="number" class="form-control" id="ev-bi" placeholder="収入の予算" min="0" style="width:130px;">
           <input type="number" class="form-control" id="ev-be" placeholder="支出の予算" min="0" style="width:130px;">
           <button class="btn btn-gold acct-span-2" id="btn-ev-add" type="button">追加</button>
         </div>
         <div class="acct-table-wrap">
           <table class="acct-table">
-            <thead><tr><th>イベント</th><th>期間</th><th class="num">収入（予算）</th><th class="num">支出（予算）</th><th>状態</th><th></th></tr></thead>
+            <thead><tr><th>イベント</th><th>期間</th><th>対応する活動（本番）</th><th class="num">収入（予算）</th><th class="num">支出（予算）</th><th>状態</th><th></th></tr></thead>
             <tbody id="ev-tbody"></tbody>
           </table>
         </div>
+        <p class="form-hint" style="margin-top:var(--space-2);">イベントが会計申請に自動で付くのは、次のときだけです（どちらも申請するときに変えられます）。<br>
+          ・活動登録から: 「対応する活動」に選んだ活動（演奏会の本番など。1つのイベントに1つ）からの申請。普段の練習の費用には付きません<br>
+          ・楽譜管理から: 今日が期間に入っている使用中のイベントが1つだけのとき（期間が空のイベントは対象外）<br>
+          「終了にする」を押したイベントは、自動では付きません。</p>
       </div>
 
       <div class="acct-section fade-in">
@@ -335,6 +340,7 @@ const S = {
   periods: [],
   balances: [],
   eventsAdmin: [],
+  activities: [],       // イベントに結びつける活動の選択肢（会計管理者のみ）
   members: [],
   tab: null,
   lg: { mode: 'month', y: new Date().getFullYear(), m: new Date().getMonth() + 1, fy: A.fiscalYearOf(A.todayStr()) },
@@ -420,6 +426,7 @@ async function loadAll() {
       qs.push(_sb.from('acct_periods').select('*').order('month', { ascending: false }));
       qs.push(_sb.rpc('acct_balances_as_of', { p_date: A.todayStr() }));
       qs.push(_sb.from('acct_events_admin').select('*').order('start_date', { ascending: false, nullsFirst: false }));
+      qs.push(_sb.from('activities').select('id,activity_date,title,activity_type,is_cancelled').order('activity_date', { ascending: false }).limit(500));
     }
     const res = await Promise.all(qs);
     const err = res.find((r) => r.error)?.error;
@@ -432,6 +439,14 @@ async function loadAll() {
       S.periods = res[2].data ?? [];
       S.balances = res[3].data ?? [];
       S.eventsAdmin = res[4].data ?? [];
+      S.activities = res[5].data ?? [];
+      // 新しい順500件より古い活動に結びついているイベントがあれば、その活動も読み足す（選択肢から消えないように）
+      const missing = S.eventsAdmin.map((e) => e.activity_id).filter((id) => id && !S.activities.some((a) => a.id === id));
+      if (missing.length) {
+        const more = await _sb.from('activities').select('id,activity_date,title,activity_type,is_cancelled').in('id', missing);
+        if (more.error) throw more.error;
+        S.activities = S.activities.concat(more.data ?? []);
+      }
       if (!S.members.length) S.members = await A.loadMembers();
     }
   } catch (e) {
@@ -1094,17 +1109,42 @@ async function reopenMonth(month) {
 const activeBadge = (on) => (on ? '<span class="badge badge-success">使用中</span>' : '<span class="badge badge-navy">停止</span>');
 const toggleBtn = (table, id, on, onLabel, offLabel) =>
   `<button class="btn btn-sm btn-outline" type="button" data-toggle="${table}" data-id="${esc(id)}" data-on="${on ? 'true' : 'false'}">${on ? onLabel : offLabel}</button>`;
+// イベントに結びつける活動（本番）の選択肢: 演奏会・イベントの種別だけ（普段の練習は対象外。設計書 §19 Q6）
+//   すでに結びついている活動は、種別に関係なく選択肢に残す
+const ACT_TYPE = { practice: '練習', concert: '演奏会', event: 'イベント', meeting: 'ミーティング', other: 'その他' };
+const actLabel = (a) => `${a.activity_date} ${a.title}（${ACT_TYPE[a.activity_type] ?? a.activity_type ?? ''}）${a.is_cancelled ? '・中止' : ''}`;
+function activityOptions(current) {
+  const list = S.activities.filter((a) => ['concert', 'event'].includes(a.activity_type) || a.id === current);
+  const used = new Set(S.eventsAdmin.map((e) => e.activity_id).filter(Boolean));
+  return '<option value="">（結びつけない）</option>' + list.map((a) =>
+    `<option value="${esc(a.id)}" ${a.id === current ? 'selected' : ''} ${used.has(a.id) && a.id !== current ? 'disabled' : ''}>${esc(actLabel(a))}${used.has(a.id) && a.id !== current ? '（ほかのイベントに結びつき済み）' : ''}</option>`).join('');
+}
+async function setEventActivity(evId, activityId, sel) {
+  const ev = S.eventsAdmin.find((e) => e.id === evId);
+  const a = S.activities.find((x) => x.id === activityId);
+  if (!confirm(activityId ? `「${ev?.name ?? ''}」に「${a ? actLabel(a) : ''}」を結びつけます。この活動からの会計申請に、自動でこのイベントが付きます。よろしいですか？`
+    : `「${ev?.name ?? ''}」の活動の結びつけを外します。よろしいですか？`)) { sel.value = ev?.activity_id ?? ''; return; }
+  const { error } = await _sb.from('acct_events').update({ activity_id: activityId || null }).eq('id', evId);
+  if (error) { toast(eventSaveError(error), 'error'); sel.value = ev?.activity_id ?? ''; return; }
+  toast(activityId ? '活動を結びつけました' : '結びつけを外しました', 'success');
+  await loadAll();
+}
+const eventSaveError = (error) => (error.code === '23505'
+  ? (String(error.message).includes('activity_id') ? 'この活動は、ほかのイベントに結びついています' : '同じ名前がすでにあります')
+  : A.errMsg(error));
 function renderSettings() {
   const actual = (evId, type) => S.entries.filter((e) => e.status === 'approved' && e.event_id === evId && e.type === type)
     .reduce((s, e) => s + e.amount, 0);
+  byId('ev-activity').innerHTML = activityOptions(null).replace('（結びつけない）', '対応する活動（本番・任意）');
   byId('ev-tbody').innerHTML = S.eventsAdmin.length ? S.eventsAdmin.map((ev) => `<tr>
       ${td('イベント', esc(ev.name))}
       ${td('期間', `${esc(ev.start_date ?? '')}${ev.end_date ? ` 〜 ${esc(ev.end_date)}` : ''}`)}
+      ${td('対応する活動（本番）', `<select class="form-control" data-evact="${esc(ev.id)}" aria-label="対応する活動（本番）">${activityOptions(ev.activity_id)}</select>`)}
       ${td('収入（予算）', `${esc(A.yen(actual(ev.id, 'income')))}<span class="acct-sub">予算 ${ev.budget_income == null ? '—' : esc(A.yen(ev.budget_income))}</span>`, 'num')}
       ${td('支出（予算）', `${esc(A.yen(actual(ev.id, 'expense')))}<span class="acct-sub">予算 ${ev.budget_expense == null ? '—' : esc(A.yen(ev.budget_expense))}</span>`, 'num')}
       ${td('状態', activeBadge(ev.is_active))}
       ${td('', toggleBtn('acct_events', ev.id, ev.is_active, '終了にする', '再開'), 'acct-actions')}
-    </tr>`).join('') : '<tr><td colspan="6" class="acct-empty">イベントはまだありません</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="7" class="acct-empty">イベントはまだありません</td></tr>';
   const TL = { income: '収入', expense: '支出', both: '収入・支出' };
   byId('cat-tbody').innerHTML = A.masters.categories.map((c) => `<tr>
       ${td('カテゴリ', esc(c.name))}${td('収支', esc(TL[c.type]))}${td('領収書', c.receipt_required ? '必要' : '不要')}${td('状態', activeBadge(c.is_active))}
@@ -1121,7 +1161,7 @@ const MASTER_TABLES = ['acct_events', 'acct_categories', 'acct_accounts'];
 async function insertMaster(table, row, clearIds) {
   // acct_events は予算列に SELECT 権限が無いので、insert 後に select() はしない
   const { error } = await _sb.from(table).insert(row);
-  if (error) { toast(error.code === '23505' ? '同じ名前がすでにあります' : A.errMsg(error), 'error'); return; }
+  if (error) { toast(eventSaveError(error), 'error'); return; }
   clearIds.forEach((id) => { byId(id).value = ''; });
   toast('追加しました', 'success');
   await loadAll();
@@ -1197,8 +1237,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       const name = byId('ev-name').value.trim();
       if (!name) { toast('イベント名を入力してください', 'error'); return; }
       insertMaster('acct_events', { name, start_date: byId('ev-start').value || null, end_date: byId('ev-end').value || null,
+        activity_id: byId('ev-activity').value || null,
         budget_income: intOrNull(byId('ev-bi').value), budget_expense: intOrNull(byId('ev-be').value) },
-        ['ev-name', 'ev-start', 'ev-end', 'ev-bi', 'ev-be']);
+        ['ev-name', 'ev-start', 'ev-end', 'ev-activity', 'ev-bi', 'ev-be']);
+    });
+    // イベントの「対応する活動（本番）」を変える
+    byId('ev-tbody').addEventListener('change', (e) => {
+      const s = e.target.closest('[data-evact]'); if (s) setEventActivity(s.dataset.evact, s.value, s);
     });
     byId('btn-cat-add').addEventListener('click', () => {
       const name = byId('cat-name').value.trim();
