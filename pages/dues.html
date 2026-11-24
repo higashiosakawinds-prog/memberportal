@@ -173,7 +173,7 @@
 //  団費・精算（団員本人・v2.00。旧「団費登録」）
 //    状態は DB の dues_status / dues_member_summary（必ず本人を指定して取得する）
 //    クレジット: 団員の手続きは不要（毎月末に会計担当者が確認して記録する）
-//    現金: 支払う月（今月まで）を選んで QR を表示し、会計担当者が読み取って記録する（先払いはできない）
+//    現金: 支払う月を1つ（直近6か月・今月まで）選んで QR を表示し、会計担当者が読み取って記録する（先払いはできない）
 //    受け取る: 返金・キャッシュバック・立替は、会計担当者の QR を本人が読み取ると「受け取った」が記録される（立替は精算済みになる。v2.00 §20）
 // ════════════════════════════════════════════════════════════
 const A = Accounting;
@@ -189,8 +189,9 @@ const byId = (id) => document.getElementById(id);
 const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
 const catLabel = (c) => A.MEMBER_CAT[c] ?? c ?? '';
 const range = (a, b) => (a === b ? A.fmtMonthJa(a) : `${A.fmtMonthJa(a)}〜${b ? A.fmtMonthJa(b) : ''}`);
-// 支払える月: 未払い・一部払い・今月分（まだ来ていない月は先に払えない）
+// 支払える月: 未払い・差額あり・今月分（まだ来ていない月は先に払えない）
 const PAYABLE = ['unpaid', 'partial', 'due'];
+const PAY_FROM = A.addMonth(CUR, -5);   // 団員が選べるのは直近6か月（今月を含む）
 
 async function loadAll() {
   byId('load-error').hidden = true;
@@ -337,9 +338,14 @@ function renderPay() {
   const area = byId('pay-area');
   const pm = S.profile?.payment_method;
   const due = S.months.filter((m) => ['unpaid', 'partial', 'due'].includes(m.status));
-  // クレジットの人も、カードで足りなかった分（特例の後払いの上乗せなど）は現金で払う
-  const list = S.months.filter((m) => PAYABLE.includes(m.status) && m.kind && m.fee > 0 && m.month <= CUR
+  // クレジットの人も、カードで足りなかった分（特例の後払いの上乗せなど＝差額あり）は現金で払う
+  const payable = S.months.filter((m) => PAYABLE.includes(m.status) && m.kind && m.fee > 0 && m.month <= CUR
     && (pm !== 'credit' || m.status === 'partial'));
+  // 選べるのは直近6か月（今月を含む）の未払いの月。古い月から払う必要はない（2026-11-24 団長）
+  const list = payable.filter((m) => m.month >= PAY_FROM);
+  const olderMonths = payable.filter((m) => m.month < PAY_FROM);
+  // 6か月より前の未払い（差額）は、この画面からは払えない
+  const olderNote = olderMonths.length ? `<div class="alert alert-warning" style="margin-top:var(--space-3);"><span>${esc(A.fmtMonthJa(A.addMonth(PAY_FROM, -1)))}以前にも未払いが ${olderMonths.length}か月分（${esc(A.yen(olderMonths.reduce((t, m) => t + m.fee - m.paid - m.reported, 0)))}）あります。この画面からは払えないので、会計担当者にご相談ください。</span></div>` : '';
   let head = '';
   if (pm === 'credit') {
     head = `<div class="dues-note-card">
@@ -347,27 +353,31 @@ function renderPay() {
       <p style="margin-top:var(--space-2);">毎月末に会計担当者がお支払いを確認し、「支払済」にします。休団・特例措置で団費が少ない月は、差額を現金でお返しします。お返しする分があるときは、この画面の一番上に「受け取るお金があります」が表示されます。</p>
       ${due.length ? `<p style="margin-top:var(--space-2);">まだ確認されていない月: ${esc(due.map((m) => A.fmtMonthJa(m.month)).join('、'))}</p>` : ''}
     </div>`;
-    if (!list.length) { area.innerHTML = head; return; }
+    if (!list.length) { area.innerHTML = head + olderNote; return; }
   } else if (pm !== 'cash') {
     area.innerHTML = '<div class="alert alert-warning"><span>支払い方法が登録されていません。会計担当者にご連絡ください。</span></div>';
     return;
   }
   if (!list.length) {
-    area.innerHTML = '<div class="alert alert-success"><span>今お支払いが必要な月はありません。</span></div>';
+    area.innerHTML = olderNote
+      ? `${head}<div class="alert alert-warning" ${head ? 'style="margin-top:var(--space-4);"' : ''}><span>直近6か月の分はすべて払い済みです。ただし、${esc(A.fmtMonthJa(A.addMonth(PAY_FROM, -1)))}以前に未払いが ${olderMonths.length}か月分あります。会計担当者にご相談ください。</span></div>`
+      : `${head}<div class="alert alert-success" ${head ? 'style="margin-top:var(--space-4);"' : ''}><span>今お支払いが必要な月はありません。</span></div>`;
     return;
   }
+  // 1回に支払えるのは1か月分だけ（まとめ払いの廃止 2026-11-24）。どの月を払うかは本人が選ぶ
   const chips = list.map((m) => {
     const rem = m.fee - m.paid - m.reported;
-    return `<label class="dues-month-pick"><input type="checkbox" name="pay-month" value="${esc(m.month)}" data-rem="${Number(rem)}" checked>
+    return `<label class="dues-month-pick"><input type="radio" name="pay-month" value="${esc(m.month)}" data-rem="${Number(rem)}">
       <span>${esc(A.fmtMonthJa(m.month))}<small>${esc(A.DUES_STATUS[m.status]?.label ?? '')} ${esc(A.yen(rem))}</small></span></label>`;
   }).join('');
   area.innerHTML = `${head}
     <div class="action-card" ${head ? 'style="margin-top:var(--space-4);"' : ''}>
-      <p style="font-weight:600;color:var(--navy-800);">${pm === 'credit' ? 'カードで足りなかった分を現金で支払う: ' : '現金でお支払いの方: '}支払う月を選んで QR コードを表示し、会計担当者に読み取ってもらってください。</p>
+      <p style="font-weight:600;color:var(--navy-800);">${pm === 'credit' ? 'カードで足りなかった分を現金で支払う: ' : '現金でお支払いの方: '}支払う月を1つ選んで QR コードを表示し、会計担当者に読み取ってもらってください。</p>
       <div class="dues-months">${chips}</div>
-      <p class="action-card__total">選んだ月の団費 合計 <strong id="pay-total">¥0</strong></p>
-      <button class="btn btn-gold" type="button" id="btn-qr">QR コードを表示</button>
-      <p class="form-hint" style="margin-top:var(--space-2);">今月までの分を支払えます（まだ来ていない月の先払いはできません）。</p>
+      ${list.some((m) => m.status === 'partial') ? '<p class="form-hint">「差額あり」は、あとから団費が上がった月です。差額の分だけ現金で払います。</p>' : ''}
+      <p class="action-card__total">支払う額 <strong id="pay-total">月を1つ選んでください</strong></p>
+      <button class="btn btn-gold" type="button" id="btn-qr" disabled>QR コードを表示</button>
+      <p class="form-hint" style="margin-top:var(--space-2);">選べるのは直近6か月（今月を含む）の払う月です。<br>何か月か残っているときは、1か月ずつ QR コードを出してください。</p>${olderNote}
     </div>`;
   area.querySelectorAll('input[name="pay-month"]').forEach((cb) => cb.addEventListener('change', updatePayTotal));
   byId('btn-qr').addEventListener('click', showQR);
@@ -375,7 +385,11 @@ function renderPay() {
 }
 const pickedMonths = () => Array.from(document.querySelectorAll('input[name="pay-month"]:checked')).map((c) => c.value);
 const pickedTotal = () => Array.from(document.querySelectorAll('input[name="pay-month"]:checked')).reduce((s, c) => s + Number(c.dataset.rem || 0), 0);
-function updatePayTotal() { byId('pay-total').textContent = A.yen(pickedTotal()); }
+function updatePayTotal() {
+  const picked = pickedMonths().length > 0;
+  byId('pay-total').textContent = picked ? A.yen(pickedTotal()) : '月を1つ選んでください';
+  byId('btn-qr').disabled = !picked;   // 月を選ぶまで押せない
+}
 
 // QR: DB が作る1回限りの合言葉（"HSD1:<合言葉>"）。会計担当者が読み取ると受け取りが記録される
 let payWait = null;
@@ -383,12 +397,11 @@ function stopPayWait() { clearInterval(payWait); payWait = null; closeModal('mod
 async function showQR() {
   const months = pickedMonths();
   if (!months.length) { toast('支払う月を選んでください', 'error'); return; }
-  if (months.length > 12) { toast('QR コードで一度に支払えるのは12か月分までです', 'error'); return; }
   const btn = byId('btn-qr'); btn.disabled = true;
   const { data, error } = await _sb.rpc('dues_offer_cash', { p_months: months });
   btn.disabled = false;
   if (error) { toast(A.errMsg(error), 'error'); return; }
-  byId('qr-info').textContent = `${S.profile.last_name} ${S.profile.first_name} ／ ${months.map(A.fmtMonthJa).join('、')} ／ 合計 ${A.yen(data.amount)}`;
+  byId('qr-info').textContent = `${S.profile.last_name} ${S.profile.first_name} ／ ${months.map(A.fmtMonthJa).join('、')} ／ ${A.yen(data.amount)}`;
   A.drawHandoffQr(byId('qr-canvas'), data.token);
   openModal('modal-qr');
   // 読み取られたかを3秒ごとに確かめる（自分の支払いの件数が増えたら完了）

@@ -1049,7 +1049,7 @@ async function confirmedPaymentIds(refunds) {
   if (error) throw error;
   return new Set((data ?? []).filter((p) => p.status === 'confirmed').map((p) => p.id));
 }
-const refundReady = (r, confirmed) => !r.payment_id || confirmed.has(r.payment_id);
+const sidebarRefundReady = (r, confirmed) => !r.payment_id || confirmed.has(r.payment_id);
 
 async function fetchSidebarCounts(userId) {
   const d = new Date();
@@ -1064,7 +1064,7 @@ async function fetchSidebarCounts(userId) {
     ]);
     if (rf.error || ad.error) throw (rf.error || ad.error);
     const confirmed = await confirmedPaymentIds(rf.data ?? []);
-    counts.dues = (rf.data ?? []).filter((r) => refundReady(r, confirmed)).length + (ad.count ?? 0);
+    counts.dues = (rf.data ?? []).filter((r) => sidebarRefundReady(r, confirmed)).length + (ad.count ?? 0);
   }
 
   if (canDo('nav_acct_admin')) {
@@ -1079,7 +1079,7 @@ async function fetchSidebarCounts(userId) {
     const refunds = (rf.data ?? []).filter((r) => !(r.source === 'adjust' && r.created_by === userId));
     const confirmed = await confirmedPaymentIds(refunds);
     const give = new Set();
-    refunds.filter((r) => refundReady(r, confirmed)).forEach((r) => give.add(r.member_id));
+    refunds.filter((r) => sidebarRefundReady(r, confirmed)).forEach((r) => give.add(r.member_id));
     (ad.data ?? []).forEach((e) => give.add(e.payer_id));
     counts.accounting = (pe.count ?? 0) + give.size;
   }

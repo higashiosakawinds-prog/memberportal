@@ -47,7 +47,7 @@ const Accounting = (() => {
   // 団費: 団員×月の状態（DB の dues_status と同じ値）
   const DUES_STATUS = {
     paid:       { label: '支払済',   cls: 'dues-st--paid' },
-    partial:    { label: '一部払い', cls: 'dues-st--partial' },
+    partial:    { label: '差額あり', cls: 'dues-st--partial' },   // 後から団費が上がった月など（一部払いは 2026-11-24 に廃止）
     reported:   { label: '確認待ち', cls: 'dues-st--reported' },
     unpaid:     { label: '未払い',   cls: 'dues-st--unpaid' },
     due:        { label: '今月分',   cls: 'dues-st--due' },
