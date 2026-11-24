@@ -133,47 +133,47 @@
 
     <!-- ═════ 立替の一覧（v2.00 §20: 現金は「現金の受け渡し」の QR で返す） ═════ -->
     <section class="acct-panel" data-panel="reimb" hidden>
-      <p class="form-hint" style="margin-bottom:var(--space-3);">
-        承認済みで、まだ返していない立替です。<b>現金で返すときは「現金で渡す」</b>を押し、現金の受け渡しの QR で渡してください（本人が受け取りを記録し、自動で精算済みになります）。
-        振込などで返したときだけ、行を押して選び「振込などで精算済みにする」を押してください（受け取った本人の記録は残りません）。ご自身の立替は選べません（別の会計管理者が行います）。
-      </p>
+      <details class="acct-about">
+        <summary>この画面について</summary>
+        <div class="acct-about__body">
+          <p>承認済みで、まだ返していない立替です。<b>現金で返すときは「現金で渡す」</b>を押し、現金の受け渡しの QR で渡してください（本人が受け取りを記録し、自動で精算済みになります）。
+          振込などで返したときだけ「振込で返した」を押し、支払った口座と精算日を入れます（受け取った本人の記録は残りません）。ご自身の立替は別の会計管理者が扱います。</p>
+        </div>
+      </details>
+      <div class="acct-kpis" id="rb-kpis"></div>
       <div class="acct-table-wrap">
         <table class="acct-table">
-          <thead><tr><th>選択</th><th>立て替えた人</th><th>日付</th><th>内容</th><th class="num">金額</th><th>レシート</th></tr></thead>
+          <thead><tr><th>立て替えた人</th><th>日付</th><th>内容</th><th class="num">金額</th><th>レシート</th><th></th></tr></thead>
           <tbody id="rb-tbody"></tbody>
         </table>
-      </div>
-      <div class="acct-select-bar">
-        <span class="acct-select-bar__info"><strong id="rb-sel-count">0</strong> 件を選択中　<strong id="rb-sel-total">¥0</strong></span>
-        <label class="acct-select-bar__opt">支払った口座 <select class="form-control" id="rb-account"></select></label>
-        <label class="acct-select-bar__opt">精算日 <input type="date" class="form-control" id="rb-date"></label>
-        <span class="acct-select-bar__go"><button class="btn btn-outline" id="btn-settle" type="button" disabled>振込などで精算済みにする</button></span>
       </div>
     </section>
 
     <!-- ═════ 月の締め ═════ -->
     <section class="acct-panel" data-panel="close" hidden>
-      <!-- 見出しは設定画面・団費登録画面と同じ形 -->
-      <div class="acct-section fade-in">
+      <!-- 今の並び（確かめる数字・入力2つ・ルールの文）を残し、行ごとの印・押す前の理由・差額の色を足す（v2.00 M5 Q12） -->
+      <div class="acct-section">
         <div class="acct-section__head">
           <p class="page-header__eyebrow">MONTHLY CLOSING</p>
           <h2 class="acct-section__title">月を締める</h2>
         </div>
         <div class="acct-close-box">
-          <label class="form-group"><span class="form-label">締める月</span>
+          <label class="form-group"><span class="form-label">締める月 <small class="acct-sub" style="display:inline;" id="cl-month-hint"></small></span>
             <input type="month" class="form-control" id="cl-month"></label>
           <div id="cl-preview"></div>
           <label class="form-group"><span class="form-label">数えた現金の額（円）</span>
             <input type="number" inputmode="numeric" min="0" class="form-control" id="cl-cash" placeholder="手元の現金を数えた額"></label>
-          <label class="form-group"><span class="form-label">メモ</span>
-            <input type="text" class="form-control" id="cl-notes" maxlength="200"></label>
+          <div class="acct-diff-line" id="cl-diff-line"><span>数えた現金との差額</span><b id="cl-diff">入力すると出ます</b></div>
+          <label class="form-group"><span class="form-label">メモ（任意）</span>
+            <input type="text" class="form-control" id="cl-notes" maxlength="200" placeholder="差額があるときは理由を"></label>
+          <div class="acct-block" id="cl-block" hidden></div>
           <div><button class="btn btn-gold" id="btn-close-month" type="button">この月を締める</button></div>
           <p class="form-hint">締めた月の日付の記録は、承認・取消・変更ができなくなります。誤りは開いている月に「訂正」として登録します。
             締めの解除は団長・GM だけができます。</p>
         </div>
       </div>
 
-      <div class="acct-section fade-in">
+      <div class="acct-section">
         <div class="acct-section__head">
           <p class="page-header__eyebrow">HISTORY</p>
           <h2 class="acct-section__title">締めの履歴</h2>
@@ -184,17 +184,23 @@
             <tbody id="cl-tbody"></tbody>
           </table>
         </div>
+        <details class="acct-more" id="cl-older-wrap" hidden style="margin-top:var(--space-2);">
+          <summary>それより前（<span id="cl-older-n">0</span>件）</summary>
+          <div class="acct-table-wrap">
+            <table class="acct-table">
+              <thead><tr><th>月</th><th>状態</th><th class="num">帳簿の現金</th><th class="num">数えた現金</th><th class="num">差額</th><th>締めた日時</th><th>メモ・解除の理由</th><th></th></tr></thead>
+              <tbody id="cl-older"></tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </section>
 
     <!-- ═════ 設定 ═════ -->
     <section class="acct-panel" data-panel="settings" hidden>
       <!-- 見出しは団費管理画面の設定（dues-admin.html「MEMBERSHIP FEE」）と同じ形 -->
-      <div class="acct-section fade-in">
-        <div class="acct-section__head">
-          <p class="page-header__eyebrow">EVENTS</p>
-          <h2 class="acct-section__title">イベント</h2>
-        </div>
+      <details class="acct-more acct-more--section" open>
+        <summary>イベント</summary>
         <div class="acct-toolbar">
           <input class="form-control acct-span-2" id="ev-name" placeholder="イベント名（例：第50回定期演奏会）" maxlength="80">
           <input type="date" class="form-control" id="ev-start" title="開始日" aria-label="開始日">
@@ -214,13 +220,10 @@
           ・活動登録から: 「対応する活動」に選んだ活動（演奏会の本番など。1つのイベントに1つ）からの申請。普段の練習の費用には付きません<br>
           ・楽譜管理から: 今日が期間に入っている使用中のイベントが1つだけのとき（期間が空のイベントは対象外）<br>
           「終了にする」を押したイベントは、自動では付きません。</p>
-      </div>
+      </details>
 
-      <div class="acct-section fade-in">
-        <div class="acct-section__head">
-          <p class="page-header__eyebrow">CATEGORIES</p>
-          <h2 class="acct-section__title">カテゴリ</h2>
-        </div>
+      <details class="acct-more acct-more--section">
+        <summary>カテゴリ</summary>
         <div class="acct-toolbar">
           <input class="form-control acct-span-2" id="cat-name" placeholder="カテゴリ名" maxlength="40">
           <select class="form-control" id="cat-type"><option value="expense">支出</option><option value="income">収入</option><option value="both">収入・支出</option></select>
@@ -233,13 +236,10 @@
             <tbody id="cat-tbody"></tbody>
           </table>
         </div>
-      </div>
+      </details>
 
-      <div class="acct-section fade-in">
-        <div class="acct-section__head">
-          <p class="page-header__eyebrow">ACCOUNTS</p>
-          <h2 class="acct-section__title">口座</h2>
-        </div>
+      <details class="acct-more acct-more--section">
+        <summary>口座</summary>
         <div class="acct-toolbar">
           <input class="form-control acct-span-2" id="acc-name" placeholder="口座名（口座番号は入れないでください）" maxlength="40">
           <select class="form-control" id="acc-kind"><option value="bank">銀行口座</option><option value="cash">現金</option></select>
@@ -251,10 +251,30 @@
             <tbody id="acc-tbody"></tbody>
           </table>
         </div>
-      </div>
+      </details>
     </section>
 
   </main>
+</div>
+
+<!-- 振込で返した立替を精算済みにする（v2.00 M5 Q7） -->
+<div class="modal-overlay" id="modal-settle">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal__header">
+      <h2 class="modal__title">振込で返した</h2>
+      <button class="modal__close" type="button" onclick="closeModal('modal-settle')">&times;</button>
+    </div>
+    <div class="modal__body">
+      <p id="st-what" style="font-weight:700;color:var(--navy-800);"></p>
+      <label class="form-group"><span class="form-label">支払った口座</span><select class="form-control" id="rb-account"></select></label>
+      <label class="form-group"><span class="form-label">精算日（返した日）</span><input type="date" class="form-control" id="rb-date"></label>
+      <p class="form-hint">現金で渡すときは、ここではなく「現金で渡す」から QR で渡してください。ここで記録すると、受け取った本人の記録は残りません。</p>
+      <div class="flex gap-2" style="justify-content:flex-end;flex-wrap:wrap;">
+        <button class="btn btn-outline" type="button" onclick="closeModal('modal-settle')">やめる</button>
+        <button class="btn btn-gold" type="button" id="btn-settle">精算済みにする</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- 申請を直す（承認待ち） -->
@@ -487,6 +507,7 @@ function setTab(tab) {
   document.querySelectorAll('.acct-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
   renderTab();
+  A.revealTab(document.querySelector('.acct-tab.active'));   // 入口から開いたときも選んだタブを見える位置へ
 }
 function renderTab() {
   ({ submit: () => {}, mine: renderMine, pending: renderPending, ledger: renderLedger,
@@ -1002,113 +1023,184 @@ function downloadCsv() {
 //  立替精算（会計管理者）
 // ════════════════════════════════════════
 function renderReimb() {
-  const sel = byId('rb-account'); const cur = sel.value;
-  sel.innerHTML = A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
-  if (cur) sel.value = cur;
-  if (!byId('rb-date').value) byId('rb-date').value = A.todayStr();
   const list = S.entries.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled')
     .sort((a, b) => String(a.payer_name).localeCompare(String(b.payer_name), 'ja') || a.entry_date.localeCompare(b.entry_date));
+  renderReimbKpis(list);
   const tb = byId('rb-tbody');
-  if (!list.length) {
-    tb.innerHTML = '<tr><td colspan="6" class="acct-empty">未精算の立替はありません</td></tr>';
-  } else {
-    const totals = {};
-    list.forEach((e) => { totals[e.payer_id] = (totals[e.payer_id] ?? 0) + e.amount; });
-    let lastPayer = null;
-    tb.innerHTML = list.map((e) => {
-      const head = e.payer_id !== lastPayer;
-      lastPayer = e.payer_id;
-      const self = e.payer_id === ME;
-      const give = self ? '<span class="acct-sub" style="display:inline;">（ご自身の分は別の会計管理者から受け取ってください）</span>'
-        : `<a class="btn btn-sm btn-gold" style="margin-left:8px;" href="cash-desk.html?member=${encodeURIComponent(e.payer_id)}#give">現金で渡す</a>`;
-      return `${head ? `<tr class="acct-group"><td colspan="6">${esc(e.payer_name ?? '')}　未精算の合計 ${esc(A.yen(totals[e.payer_id]))} ${give}</td></tr>` : ''}
-        <tr class="${self ? '' : 'acct-selectable'}">
-          ${pickCell(e.id, self ? 'ご自身の立替' : '')}
-          ${td('立て替えた人', esc(e.payer_name ?? ''))}
-          ${td('日付', esc(e.entry_date))}
-          ${td('内容', contentCell(e))}
-          ${td('金額', esc(A.yen(e.amount)), 'num')}
-          ${td('レシート', photoCell(e))}
-        </tr>`;
-    }).join('');
-  }
-  updateSelectBar('rb-tbody', 'rb-sel-count', 'rb-sel-total', 'btn-settle');
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="6" class="acct-empty">未精算の立替はありません</td></tr>'; return; }
+  const totals = {};
+  list.forEach((e) => { totals[e.payer_id] = (totals[e.payer_id] ?? 0) + e.amount; });
+  let lastPayer = null;
+  tb.innerHTML = list.map((e) => {
+    const head = e.payer_id !== lastPayer;
+    lastPayer = e.payer_id;
+    const self = e.payer_id === ME;
+    // 1件ごとに「現金で渡す（その人の受け渡しの画面へ）」「振込で返した（口座と精算日を聞く）」（Q7）
+    const acts = self ? '<span class="acct-sub">ご自身の立替は別の会計管理者が扱います</span>'
+      : `<a class="btn btn-sm btn-gold" href="cash-desk.html?member=${encodeURIComponent(e.payer_id)}#give">現金で渡す（受け渡しへ）</a>
+         <button class="btn btn-sm btn-outline" type="button" data-settle="${esc(e.id)}">振込で返した</button>`;
+    return `${head ? `<tr class="acct-group"><td colspan="6">${esc(e.payer_name ?? '')}　未精算の合計 ${esc(A.yen(totals[e.payer_id]))}</td></tr>` : ''}
+      <tr>
+        ${td('立て替えた人', esc(e.payer_name ?? ''))}
+        ${td('日付', esc(e.entry_date))}
+        ${td('内容', contentCell(e))}
+        ${td('金額', esc(A.yen(e.amount)), 'num')}
+        ${td('レシート', photoCell(e))}
+        ${td('', acts, 'acct-actions')}
+      </tr>`;
+  }).join('');
 }
-async function settleSelected() {
-  const ids = selectedIds('rb-tbody');
-  if (!ids.length) { toast('精算する立替を選んでください', 'error'); return; }
-  const total = ids.reduce((s, id) => s + (findEntry(id)?.amount ?? 0), 0);
-  if (!confirm(`振込などで返した ${ids.length}件（合計 ${A.yen(total)}）を精算済みにしますか？\n（現金で渡すときは「現金で渡す」から QR で渡してください。ここで記録すると受け取った本人の記録は残りません）`)) return;
-  const { data, error } = await _sb.rpc('acct_settle', { p_ids: ids, p_account_id: byId('rb-account').value, p_date: byId('rb-date').value });
+function renderReimbKpis(list) {
+  const el = byId('rb-kpis');
+  el.innerHTML = `<div class="acct-kpi${list.length ? ' is-warn' : ''}">返す前<b>${esc(list.length)}件</b></div>
+    <div class="acct-kpi">合計<b>${esc(A.yen(list.reduce((s, e) => s + e.amount, 0)))}</b></div>`;
+}
+let settleId = null;
+function openSettle(id) {
+  const e = findEntry(id);
+  if (!e) return;
+  settleId = id;
+  // 口座は誤りやすいので、銀行口座が1つだけのときを除き「選んでください」から。日付は毎回今日に戻す
+  const sel = byId('rb-account');
+  const banks = A.usableAccounts().filter((a) => a.kind === 'bank');
+  sel.innerHTML = '<option value="">選んでください</option>' + A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  sel.value = banks.length === 1 ? banks[0].id : '';
+  byId('rb-date').value = A.todayStr();
+  byId('st-what').textContent = `${e.payer_name ?? ''} さん　${e.entry_date}　${e.description ?? ''}　${A.yen(e.amount)}`;
+  openModal('modal-settle');
+}
+async function settleOne() {
+  const e = findEntry(settleId);
+  if (!e) return;
+  if (!byId('rb-account').value || !byId('rb-date').value) { toast('口座と精算日を入れてください', 'error'); return; }
+  const btn = byId('btn-settle'); btn.disabled = true;
+  const { error } = await _sb.rpc('acct_settle', { p_ids: [e.id], p_account_id: byId('rb-account').value, p_date: byId('rb-date').value });
+  btn.disabled = false;
   if (error) { toast(A.errMsg(error), 'error'); return; }
-  toast(`${data}件を精算済みにしました`, 'success');
+  closeModal('modal-settle');
+  toast(`${e.payer_name ?? ''} さんの立替 ${A.yen(e.amount)} を精算済みにしました`, 'success');
   await loadAll();
 }
 
 // ════════════════════════════════════════
 //  月の締め（会計管理者）
 // ════════════════════════════════════════
-function prevMonthStr() {
-  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+// 締めの状態（表示のため。実際の判定は DB の acct_close_month）
+const isClosedMonth = (m) => S.periods.some((p) => p.month === m && p.status === 'closed');
+// まだ締めていない一番古い月（会計管理の入口と同じ考え方）。今月はまだ締められないので先月まで
+function oldestOpenMonth() {
+  const closed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort();
+  const cur = A.todayStr().slice(0, 7);
+  const m = closed.length ? A.addMonth(closed[closed.length - 1], 1) : A.addMonth(cur, -1);
+  return m < cur ? m : A.addMonth(cur, -1);
 }
+// 押す前に分かる「締められない理由」（DB と同じ条件。承認待ちは preview の件数で見る）
+function closeBlockers(month, preview) {
+  const cur = A.todayStr().slice(0, 7);
+  const out = [];
+  if (preview?.is_closed || isClosedMonth(month)) {
+    out.push({ text: A.addMonth(month, 1) >= cur && month === A.addMonth(cur, -1)
+      ? `${A.fmtMonthJa(month)}（先月）まで締め済みです。今月の分は、月が終わってから締められます。`
+      : `${A.fmtMonthJa(month)}はすでに締め済みです。` });
+  }
+  else {
+    if (month >= cur) out.push({ text: '月末を過ぎてから締められます。' });
+    const prev = A.addMonth(month, -1), next = A.addMonth(month, 1);
+    const anyClosed = S.periods.some((p) => p.status === 'closed');
+    const firstBack = isClosedMonth(next) && !S.periods.some((p) => p.status === 'closed' && p.month < month);
+    if (anyClosed && !isClosedMonth(prev) && !firstBack) out.push({ text: `前の月（${A.fmtMonthJa(prev)}）を先に締めてください。`, href: `?view=admin&month=${prev}#close`, link: `${A.fmtMonthJa(prev)}へ` });
+    if (Number(preview?.pending_count)) out.push({ text: `${A.fmtMonthJa(month)}の日付の承認待ちが ${preview.pending_count}件 残っています。承認か却下をすると締められます。`, tab: 'pending', link: '承認待ちへ' });
+  }
+  return out;
+}
+let closePreview = null;
 async function loadClosePreview() {
   const month = byId('cl-month').value;
   const box = byId('cl-preview');
-  if (!month) { box.innerHTML = ''; return; }
+  closePreview = null;
+  byId('cl-month-hint').textContent = month && month === oldestOpenMonth() && !isClosedMonth(month) ? 'まだ締めていない一番古い月' : '';
+  if (!month) { box.innerHTML = ''; updateCloseBlock(); return; }
   box.innerHTML = '<div class="loading-spinner"></div>';
   const { data, error } = await _sb.rpc('acct_close_preview', { p_month: month });
-  if (error) { box.innerHTML = `<p class="form-error">${esc(A.errMsg(error))}</p>`; return; }
+  if (byId('cl-month').value !== month) return;   // 待っている間に月を変えた
+  if (error) { box.innerHTML = `<p class="form-error">${esc(A.errMsg(error))}</p>`; updateCloseBlock(); return; }
+  closePreview = data;
   const cash = (data.balances ?? []).filter((b) => b.kind === 'cash').reduce((s, b) => s + Number(b.balance), 0);
-  box.innerHTML = `
-    ${data.is_closed ? '<p class="alert alert-info">この月は締め済みです</p>' : ''}
-    <div class="acct-kv"><span>${esc(month)} の日付の承認待ち</span><strong class="${data.pending_count ? 'amount-expense' : ''}">${esc(data.pending_count)}件</strong></div>
-    <div class="acct-kv"><span>未精算の立替（月末時点）</span><strong>${esc(data.unsettled_count)}件 ${esc(A.yen(data.unsettled_total))}</strong></div>
-    ${(data.balances ?? []).filter((b) => b.kind !== 'legacy' || Number(b.balance) !== 0).map((b) => `
-      <div class="acct-kv"><span>月末の帳簿残高: ${esc(b.name)}</span><strong>${esc(A.yen(b.balance))}</strong></div>`).join('')}
-    <div class="acct-kv"><span>帳簿上の現金（合計）</span><strong id="cl-cashbook" data-v="${Number(cash)}">${esc(A.yen(cash))}</strong></div>
-    <div class="acct-kv"><span>数えた現金との差額</span><strong id="cl-diff">—</strong></div>`;
+  // 行ごとの印: ng＝締めの条件を満たしていない／warn＝注意（現金がマイナス）／ok＝条件を満たした／info＝参考
+  const row = (mk, title, sub, value, cls = '') => `<div class="acct-chk"><span class="acct-chk__mk acct-chk__mk--${mk}" aria-hidden="true">${{ ng: '!', warn: '!', ok: '✓', info: 'i' }[mk]}</span>
+      <span class="acct-chk__t">${title}${sub ? `<small>${esc(sub)}</small>` : ''}</span><strong class="acct-chk__v ${cls}">${value}</strong></div>`;
+  const pend = Number(data.pending_count);
+  box.innerHTML = `<div class="acct-chks">
+    ${row(pend ? 'ng' : 'ok', `${esc(A.fmtMonthJa(month))}の日付の承認待ち`, pend ? '0件にしないと締められません' : '', `${esc(pend)}件`, pend ? 'amount-expense' : '')}
+    ${row('info', '未精算の立替（月末時点）', '参考（残っていても締められます）', `${esc(data.unsettled_count)}件 ${esc(A.yen(data.unsettled_total))}`)}
+    ${(data.balances ?? []).filter((b) => b.kind !== 'legacy' || Number(b.balance) !== 0).map((b) => {
+      const neg = b.kind === 'cash' && Number(b.balance) < 0;
+      return row(neg ? 'warn' : 'info', `月末の帳簿残高: ${esc(b.name)}`, neg ? 'マイナスです。記録漏れがないか確かめてください' : '', esc(A.yen(b.balance)), neg ? 'amount-expense' : '');
+    }).join('')}
+    ${row(cash < 0 ? 'warn' : 'info', '<b>帳簿上の現金（合計）</b>', '', `<span id="cl-cashbook" data-v="${Number(cash)}">${esc(A.yen(cash))}</span>`, cash < 0 ? 'amount-expense' : '')}
+  </div>`;
   updateCloseDiff();
+  updateCloseBlock();
 }
 function updateCloseDiff() {
   const book = Number(byId('cl-cashbook')?.dataset.v ?? NaN);
   const cnt = byId('cl-cash').value;
-  const el = byId('cl-diff'); if (!el) return;
-  el.textContent = cnt === '' || isNaN(book) ? '—' : A.yen(Number(cnt) - book);
+  const el = byId('cl-diff'); const line = byId('cl-diff-line');
+  line.classList.remove('is-ok', 'is-diff');
+  if (cnt === '' || isNaN(book)) { el.textContent = '入力すると出ます'; return; }
+  const d = Number(cnt) - book;
+  el.textContent = d === 0 ? '¥0（合っています）' : `${d > 0 ? '+' : ''}${A.yen(d)}（数えた現金のほうが${d > 0 ? '多い' : '少ない'}）`;
+  line.classList.add(d === 0 ? 'is-ok' : 'is-diff');
 }
-function renderClose() {
-  if (!byId('cl-month').value) {
-    const m = PARAMS.get('month');
-    byId('cl-month').value = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : prevMonthStr();
-    loadClosePreview();
-  }
-  const owner = canDo('acct_reopen');
-  const latestClosed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort().pop();
-  const tb = byId('cl-tbody');
-  if (!S.periods.length) { tb.innerHTML = '<tr><td colspan="8" class="acct-empty">まだ締めた月はありません</td></tr>'; return; }
-  tb.innerHTML = S.periods.map((p) => `<tr>
+function updateCloseBlock() {
+  const month = byId('cl-month').value;
+  const blk = month && closePreview ? closeBlockers(month, closePreview) : [];
+  const box = byId('cl-block');
+  box.hidden = !blk.length;
+  box.innerHTML = blk.map((b) => `<p>${esc(b.text)}${b.tab ? ` <a href="#${b.tab}" data-goto-tab="${b.tab}">${esc(b.link)} ›</a>` : b.href ? ` <a href="${esc(b.href)}">${esc(b.link)} ›</a>` : ''}</p>`).join('');
+  byId('btn-close-month').disabled = !month || !closePreview || blk.length > 0;
+}
+const periodRow = (p, owner, latestClosed) => `<tr>
       ${td('月', esc(p.month))}
       ${td('状態', p.status === 'closed' ? '<span class="badge badge-navy">締め済み</span>' : '<span class="badge badge-warning">解除中</span>')}
       ${td('帳簿の現金', esc(A.yen(p.cash_book)), 'num')}
       ${td('数えた現金', p.cash_counted == null ? '' : esc(A.yen(p.cash_counted)), 'num')}
-      ${td('差額', p.cash_counted == null ? '' : esc(A.yen(p.cash_counted - p.cash_book)), 'num')}
+      ${td('差額', p.cash_counted == null ? '' : `<span class="${p.cash_counted - p.cash_book ? 'acct-note-wait' : 'acct-note-ok'}">${esc(A.yen(p.cash_counted - p.cash_book))}</span>`, 'num')}
       ${td('締めた日時', esc(A.fmtDateTime(p.closed_at)))}
       ${td('メモ・解除の理由', `${esc(p.notes ?? '')}${p.reopen_reason ? `<span class="acct-sub">解除: ${esc(p.reopen_reason)}（${esc(A.fmtDateTime(p.reopened_at))}）</span>` : ''}`)}
       ${td('', owner && p.month === latestClosed ? `<button class="btn btn-sm btn-outline" type="button" data-reopen="${esc(p.month)}">解除</button>` : '', 'acct-actions')}
-    </tr>`).join('');
+    </tr>`;
+function renderClose() {
+  if (!byId('cl-month').value) {
+    const m = PARAMS.get('month');
+    byId('cl-month').value = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : oldestOpenMonth();
+    loadClosePreview();
+  } else loadClosePreview();   // 承認したあと戻ってきたときなど、件数・帳簿の現金を取り直す
+  const owner = canDo('acct_reopen');
+  const latestClosed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort().pop();
+  const list = [...S.periods].sort((a, b) => b.month.localeCompare(a.month));
+  const tb = byId('cl-tbody');
+  byId('cl-older-wrap').hidden = list.length <= 1;
+  byId('cl-older-n').textContent = Math.max(0, list.length - 1);
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="8" class="acct-empty">まだ締めた月はありません</td></tr>'; byId('cl-older').innerHTML = ''; return; }
+  // 履歴は直近の1件だけ出し、それより前は畳む（Q12）
+  tb.innerHTML = periodRow(list[0], owner, latestClosed);
+  byId('cl-older').innerHTML = list.slice(1).map((p) => periodRow(p, owner, latestClosed)).join('');
 }
 async function closeMonth() {
   const month = byId('cl-month').value;
   if (!month) { toast('締める月を選んでください', 'error'); return; }
   const cash = byId('cl-cash').value;
   if (cash === '' && !confirm('現金を数えた額が空です。このまま締めますか？')) return;
-  if (!confirm(`${month} を締めます。締めた月の記録は変更できなくなります。よろしいですか？`)) return;
+  if (!confirm(`${A.fmtMonthJa(month)}を締めます。締めた月の記録は変更できなくなります。よろしいですか？`)) return;
+  const btn = byId('btn-close-month'); btn.disabled = true;   // 二重に押さない（DB も締め済みで止める）
   const { data, error } = await _sb.rpc('acct_close_month', {
     p_month: month, p_cash_counted: cash === '' ? null : Number(cash), p_notes: byId('cl-notes').value || null });
-  if (error) { toast(A.errMsg(error), 'error'); return; }
-  toast(`${month} を締めました${data.difference ? `（現金の差額 ${A.yen(data.difference)}）` : ''}`, data.difference ? 'error' : 'success');
+  if (error) { toast(A.errMsg(error), 'error'); updateCloseBlock(); return; }
+  toast(`${A.fmtMonthJa(month)}を締めました${data.difference ? `（現金の差額 ${A.yen(data.difference)} を記録しました）` : ''}`, 'success');
   byId('cl-cash').value = ''; byId('cl-notes').value = '';
   await loadAll();
+  byId('cl-month').value = oldestOpenMonth();   // 次に締める月へ
   loadClosePreview();
 }
 async function reopenMonth(month) {
@@ -1244,10 +1336,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (MGR) {
     bindSelectable('pending-tbody', () => updateSelectBar('pending-tbody', 'pending-sel-count', 'pending-sel-total', 'btn-approve'));
-    bindSelectable('rb-tbody', () => updateSelectBar('rb-tbody', 'rb-sel-count', 'rb-sel-total', 'btn-settle'));
     byId('pending-all').addEventListener('click', togglePendingAll);
     byId('btn-approve').addEventListener('click', approveSelected);
-    byId('btn-settle').addEventListener('click', settleSelected);
+    byId('rb-tbody').addEventListener('click', (e) => { const b = e.target.closest('[data-settle]'); if (b) openSettle(b.dataset.settle); });
+    byId('btn-settle').addEventListener('click', settleOne);
+    byId('cl-block').addEventListener('click', (e) => { const a = e.target.closest('[data-goto-tab]'); if (a) { e.preventDefault(); setTab(a.dataset.gotoTab); } });
     document.querySelectorAll('input[name="cr-kind"]').forEach((r) => r.addEventListener('change', updateCorrKind));
     byId('cr-amount').addEventListener('input', renderCorrPreview);
     byId('btn-correct-save').addEventListener('click', saveCorrection);

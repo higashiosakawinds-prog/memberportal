@@ -98,7 +98,7 @@
         <div class="eq-camera__frame"></div>
         <div class="eq-camera__off" id="camera-off">
           <div><p style="margin-bottom:var(--space-3);">カメラで備品の QR を読み取ります</p>
-            <button class="btn btn-gold" type="button" id="btn-camera">カメラを起動</button></div>
+            <button class="btn btn-gold" type="button" id="btn-camera" data-qr-icon>カメラを起動</button></div>
         </div>
       </div>
       <canvas id="canvas" hidden></canvas>
@@ -251,7 +251,7 @@ function primaryAction(l) {
   if (st === 'input') return { label: linkExpired(l) ? '新しい入力用 QR を出す' : '入力用 QR を出す', href: `#loan=${l.id}` };
   if (st === 'review') return { label: '誓約書を確認する', href: `#loan=${l.id}`, primary: true };
   if (st === 'handover') return { label: '引き渡す', href: `#loan=${l.id}`, primary: true };
-  if (st === 'lent') return { label: '返却を受け付ける', href: 'eq-scan.html#return', primary: needsAction(l) };
+  if (st === 'lent') return { label: '返却を受け付ける', href: 'eq-scan.html#return', primary: needsAction(l), qr: true };
   return { label: '内容を見る', href: `#loan=${l.id}` };
 }
 function progressBar(l) {
@@ -269,7 +269,7 @@ function renderList() {
       <div class="ln-card__top"><strong>No.${esc(l.loan_no)} ${esc(l.borrower_name)}</strong>${stageChip(l)}</div>
       <p class="ln-card__items">${esc(itemNames(l)) || '—'}</p>
       ${progressBar(l)}
-      <a class="btn btn-sm ${a.primary ? 'btn-primary' : 'btn-outline'} ln-card__btn" href="${a.href}">${esc(a.label)}</a>
+      <a class="btn btn-sm ${a.primary ? 'btn-primary' : 'btn-outline'} ln-card__btn" href="${a.href}">${a.qr ? QR_ICON : ''}${esc(a.label)}</a>
     </div>`;
   };
   const section = (title, list, empty) => `<section class="ln-section"><h3 class="ln-section__title">${esc(title)}</h3>
@@ -647,7 +647,7 @@ function stageLent(l, box) {
       <p class="ln-lead">貸出中です</p>
       <p class="${n !== null && n < 0 ? 'ln-overdue' : 'form-hint'}" style="margin-bottom:var(--space-3);">${esc(dueLine)}</p>
       <div class="ln-actions" style="justify-content:flex-start;">
-        <a class="btn btn-primary btn-lg" href="eq-scan.html#return">返却を受け付ける（誓約書の QR を読む）</a>
+        <a class="btn btn-primary btn-lg" href="eq-scan.html#return">${QR_ICON}返却を受け付ける（誓約書の QR を読む）</a>
       </div>
       <p class="form-hint" style="margin-top:var(--space-3);">借りる人が誓約書の QR をなくしたとき（印刷・スクリーンショットもないとき）:
         <a href="eq-scan.html#loan=${esc(l.id)}">この貸出を選んで返却を始める</a></p>

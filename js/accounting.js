@@ -958,22 +958,65 @@ const Accounting = (() => {
   //    入口は accounting.html。出納帳・団費管理はタブのまま、URL でタブを指定して開く
   // ════════════════════════════════════════
   const WORKS = [
-    { id: 'cash-desk',  href: 'cash-desk.html',               label: '現金の受け渡し' },
-    { id: 'ledger',     href: 'ledger.html?view=admin#pending', label: '出納（承認・出納帳・立替・締め）' },
-    { id: 'dues-admin', href: 'dues-admin.html#status',       label: '団費（状況・月末の確認・計上・督促）' },
+    { id: 'cash-desk',  href: 'cash-desk.html',                 label: '受け渡し', title: '現金の受け渡し' },
+    { id: 'ledger',     href: 'ledger.html?view=admin#pending', label: '出納',     title: '出納（承認・出納帳・立替・締め）' },
+    { id: 'dues-admin', href: 'dues-admin.html#status',         label: '団費',     title: '団費（支払い状況・カードの入金確認・計上・督促）' },
   ];
-  // 画面の上に「会計管理 › 作業」の切り替えを出す（備品管理と同じ形）。会計管理者だけ
-  function renderWorkNav(currentId) {
+  // 作業画面の上の固定の帯（v2.00 M5 Q11）。会計管理者だけ
+  //   1行目: ‹ 会計管理 ／ 受け渡し・出納・団費（作業の切り替え）
+  //   2行目: そのページのタブ（#tabs など。横にスクロール。下線と赤い件数は今のまま）
+  //   ページ名と「更新」は帯の上に小さく1行（body.acct-work の CSS で詰める）
+  function renderWorkNav(currentId, { tabs } = {}) {
     if (!isManager()) return;
     const main = document.querySelector('.main-content');
     if (!main || document.getElementById('acct-worknav')) return;
+    document.body.classList.add('acct-work');
+    const bar = document.createElement('div');
+    bar.className = 'acct-sticky';
+    bar.id = 'acct-sticky';
     const nav = document.createElement('nav');
     nav.id = 'acct-worknav';
     nav.className = 'acct-worknav';
     nav.setAttribute('aria-label', '会計管理の作業');
-    nav.innerHTML = `<a class="acct-worknav__home" href="accounting.html">‹ 会計管理</a>${WORKS.map((w) => `
-      <a class="acct-worknav__item${w.id === currentId ? ' is-active' : ''}" href="${w.href}"${w.id === currentId ? ' aria-current="page"' : ''}>${esc(w.label)}</a>`).join('')}`;
-    main.prepend(nav);
+    nav.innerHTML = `<a class="acct-worknav__home" href="accounting.html">‹ 会計管理</a><span class="acct-worknav__sep" aria-hidden="true">／</span>${WORKS.map((w) => `
+      <a class="acct-worknav__item${w.id === currentId ? ' is-active' : ''}" href="${w.href}" title="${esc(w.title)}"${w.id === currentId ? ' aria-current="page"' : ''}>${esc(w.label)}</a>`).join('')}`;
+    bar.append(nav);
+    const mark = document.createElement('div');
+    mark.setAttribute('aria-hidden', 'true');
+    const tabEl = tabs === undefined ? document.getElementById('tabs') : tabs;
+    if (tabEl) {
+      bar.append(tabEl);
+      // タブを押したら、選んだタブを見える位置へ。下までスクロールしていたら内容の先頭へ戻す
+      tabEl.addEventListener('click', (e) => {
+        const t = e.target.closest('.acct-tab, [data-mode]');
+        if (!t) return;
+        revealTab(t);
+        requestAnimationFrame(() => {
+          // 固定中は帯そのものの位置は動かないので、帯の直前の目印（高さ0）で本来の位置を測る
+          const top = mark.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(bar).top) || 0);
+          if (window.scrollY > top + 1) window.scrollTo({ top });
+        });
+      });
+    }
+    const header = main.querySelector('.page-header');
+    if (header) header.after(bar); else main.prepend(bar);
+    bar.before(mark);
+    // いま開いている作業を押したら、先頭のタブへ切り替えて上へ戻る（同じページで # だけが変わり、何も起きないのを防ぐ）
+    nav.querySelector('.is-active')?.addEventListener('click', (e) => {
+      const first = tabEl?.querySelector('.acct-tab:not([hidden]), [data-mode]');
+      if (!first) return;
+      e.preventDefault();
+      first.click();
+      window.scrollTo({ top: 0 });
+    });
+  }
+  // 横にスクロールするタブの帯で、選んだタブを見える位置へ（ページは縦に動かさない）
+  function revealTab(t) {
+    const strip = t?.parentElement;
+    if (!strip) return;
+    const r = t.getBoundingClientRect(), s = strip.getBoundingClientRect();
+    if (r.left < s.left) strip.scrollLeft -= s.left - r.left + 12;
+    else if (r.right > s.right) strip.scrollLeft += r.right - s.right + 12;
   }
   // 終わった月の運搬係のキャッシュバックを作る（何度呼んでも同じ月は1回。DB が月末の時点の運搬係で決める）
   //   失敗しても画面の表示は止めない（次に開いたときにまた作られる）
@@ -989,7 +1032,7 @@ const Accounting = (() => {
     WORKS, renderWorkNav, syncCarrierCashbacks,
     bindSource, eventForActivity, eventForToday,
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
-    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth,
+    DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth, revealTab,
     parseHandoff, drawHandoffQr, createQrScanner, openDuesBreakdown, onModalClose,
     duesBadge: (s) => {
       const d = DUES_STATUS[s] ?? { label: s, cls: '' };

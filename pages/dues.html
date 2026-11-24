@@ -444,7 +444,7 @@ function renderReceive() {
       ${refunds.map((r) => line(`${A.REFUND_KIND[r.kind] ?? r.kind}${r.month ? `（${A.fmtMonthJa(r.month)}）` : ''}`, r.amount)).join('')}
     </ul>
     ${waiting.length ? `<p class="form-hint" style="margin-bottom:var(--space-3);">このほかに、団費の確認が済んでから受け取れる返金が ${esc(A.yen(waiting.reduce((s, r) => s + r.amount, 0)))} あります。</p>` : ''}
-    <button class="btn btn-gold" type="button" id="btn-scan-refund">会計の QR を読み取る</button>`;
+    <button class="btn btn-gold" type="button" id="btn-scan-refund">${QR_ICON}会計の QR を読み取る</button>`;
   byId('btn-scan-refund').addEventListener('click', openScan);
 }
 // ── 自分の立替の状況と、最近受け取った分
@@ -483,7 +483,7 @@ function openScan() {
 async function onScanned(raw) {
   const box = byId('scan-result');
   const fail = (msg) => {
-    box.innerHTML = `<div class="alert alert-warning"><span>${esc(msg)}</span></div><button class="btn btn-outline btn-sm" type="button" id="btn-rescan">もう一度読み取る</button>`;
+    box.innerHTML = `<div class="alert alert-warning"><span>${esc(msg)}</span></div><button class="btn btn-outline btn-sm" type="button" id="btn-rescan">${QR_ICON}もう一度読み取る</button>`;
     byId('btn-rescan').addEventListener('click', () => { box.innerHTML = ''; scanner.start(); });
   };
   const token = A.parseHandoff(raw);
