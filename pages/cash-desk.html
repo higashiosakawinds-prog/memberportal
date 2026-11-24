@@ -210,28 +210,29 @@ async function onDetected(raw) {
   const { data, error } = await _sb.rpc('dues_handoff_peek', { p_token: token });
   if (error) { fail(A.errMsg(error)); return; }
   if (data.direction !== 'pay') { fail('これは受け取る人（団員）が読み取る QR コードです'); return; }
+  // 1回に1か月分だけ（まとめ払いの廃止 2026-11-24）。それより前に作られた複数月の QR は受け取れない
+  if ((data.months ?? []).length !== 1) { fail('この QR コードは使えません（1回に1か月分だけになりました）。団員に「団費・精算」画面で作り直してもらってください'); return; }
   const months = (data.months ?? []).map(A.fmtMonthJa).join('、');
   box.innerHTML = `
     <div class="acct-orig" style="margin-top:var(--space-3);">
       <div class="acct-orig__label">読み取った内容</div>
       <div class="acct-orig__main">${esc(data.member_name)} さん　${esc(A.yen(data.amount))}</div>
-      <div class="acct-orig__sub">${esc(months)}</div>
+      <div class="acct-orig__sub">${esc(months)}分</div>
     </div>
     <div class="dues-form">
-      <label class="form-group"><span class="form-label">受け取った額（円）</span><input type="number" min="1" max="${Number(data.amount)}" class="form-control" id="qr-amount" value="${Number(data.amount)}"></label>
       <button class="btn btn-gold" type="button" id="btn-qr-ok">受け取った（記録して確定）</button>
       <button class="btn btn-outline" type="button" id="btn-qr-cancel">やめる</button>
     </div>
-    <p class="form-hint">お金を数えてから押してください。一部だけ受け取ったときは額を直してください（選ばれた月の古い順に充てます）。</p>`;
-  byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = ''; startScan(); });
+    <p class="form-hint">お金を数えて、${esc(A.yen(data.amount))} ちょうどあることを確かめてから押してください。足りないときは受け取らずに「やめる」を押し、${esc(A.yen(data.amount))} ちょうどを用意してもらってください。<br>あとから団費が上がった月（差額あり）は、差額の額が出ます。</p>`;
+  // やめたときはすぐに読み取りを再開しない（カメラの前に残った同じ QR を読み直さないため）
+  byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = '<p class="form-hint" style="margin-top:var(--space-3);">やめました。次の人を読むときは「カメラを起動」を押してください。</p>'; stopScan(); });
   byId('btn-qr-ok').addEventListener('click', async () => {
-    const amount = Math.round(Number(byId('qr-amount').value));
-    if (!amount || amount <= 0 || amount > data.amount) { toast(`受け取った額は 1〜${data.amount}円 にしてください`, 'error'); return; }
+    const amount = Number(data.amount);
     const btn = byId('btn-qr-ok'); btn.disabled = true;
     const res = await _sb.rpc('dues_handoff_accept', { p_token: token, p_amount: amount });
     btn.disabled = false;
     if (res.error) { toast(A.errMsg(res.error), 'error'); return; }
-    toast(`${data.member_name} さんから ${A.yen(amount)} を受け取りました`, 'success');
+    toast(`${data.member_name} さんから ${months}分 ${A.yen(amount)} を受け取りました`, 'success');
     box.innerHTML = '';
     await loadAll().catch(() => {});
     startScan();   // 続けて次の人を読めるように

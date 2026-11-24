@@ -257,7 +257,7 @@ const CUR = A.todayStr().slice(0, 7);
 const CATS = ['regular', 'regular_student', 'trainee', 'support'];
 const RATE_CATS = [...CATS, 'carrier_cashback'];
 const rateLabel = (c) => (c === 'carrier_cashback' ? '運搬係のキャッシュバック' : (A.MEMBER_CAT[c] ?? c));
-const SHORT = { paid: '済', partial: '一部', reported: '確認待ち', unpaid: '未', due: '今月', upcoming: '', rest: '休', exempt: '免', free: '0円', not_member: '' };
+const SHORT = { paid: '済', partial: '差額', reported: '確認待ち', unpaid: '未', due: '今月', upcoming: '', rest: '休', exempt: '免', free: '0円', not_member: '' };
 
 const S = {
   members: [], summary: {}, status: {}, payments: [], allocs: [], periods: [], fees: [], overrides: [], refunds: [],
@@ -381,7 +381,7 @@ function fillStatusFilters() {
   const catSel = byId('st-cat');
   if (catSel.options.length <= 1) catSel.innerHTML += CATS.map((c) => `<option value="${c}">${esc(A.MEMBER_CAT[c] ?? c)}</option>`).join('');
   byId('st-legend').innerHTML = ['paid', 'partial', 'reported', 'unpaid', 'due', 'upcoming', 'rest', 'exempt', 'not_member'].map((s) => A.duesBadge(s)).join(' ')
-    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中（区分の1/3。正団員・学生のみ）　特＝特例措置・後払い　個＝個別設定</span>';
+    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中（区分の1/3。正団員・学生のみ）　特＝特例措置・後払い　個＝個別設定　差額＝あとから団費が上がった月（差額だけ受け取る）</span>';
 }
 function memberMatches(m) {
   const q = byId('st-q').value.trim().toLowerCase();
@@ -482,15 +482,13 @@ function openMember(memberId, month) {
     <div class="acct-section">
       <div class="acct-section__head"><p class="page-header__eyebrow">RECORD</p><h2 class="acct-section__title">支払いを記録する</h2></div>
       <div class="dues-form">
-        <label class="form-group"><span class="form-label">受け取った額（円）</span><input type="number" min="1" class="form-control" id="mb-amount"></label>
+        <div class="form-group"><span class="form-label">受け取る額（月を選ぶと決まります）</span><div id="mb-amount" style="font-size:var(--text-lg);font-weight:700;color:var(--navy-800);padding:6px 0;">月を選んでください</div></div>
         <label class="form-group"><span class="form-label">方法</span><select class="form-control" id="mb-method">
           <option value="cash">現金</option><option value="transfer">振込</option><option value="credit">クレジット</option></select></label>
         <label class="form-group"><span class="form-label">受け取った日</span><input type="date" class="form-control" id="mb-date" value="${esc(A.todayStr())}"></label>
-        <label class="form-group"><span class="form-label">充てる月</span><select class="form-control" id="mb-mode">
-          <option value="auto">古い未払いの月から自動</option><option value="pick">月を選ぶ</option></select></label>
       </div>
-      <div class="dues-months" id="mb-months" hidden></div>
-      <p class="form-hint">今月までの月だけに充てます（団費の先払いはできません）。現金は「現金の受け渡し」の QR で受け取るのが基本です。ここは振込・QR を使えないときに使います。</p>
+      <div class="dues-months" id="mb-months"></div>
+      <p class="form-hint">1回に記録できるのは1か月分です。額は月を選ぶと決まり、変えられません（差額ありの月は差額）。まとめ払い・一部払い・先払いはできません。<br>現金は「現金の受け渡し」の QR で受け取るのが基本です。ここは振込など QR を使えないときに使います。</p>
       <div class="flex gap-2" style="margin-top:var(--space-2);flex-wrap:wrap;">
         <button class="btn btn-gold" type="button" id="btn-mb-record" ${self ? 'disabled' : ''}>記録して確定</button>
         <button class="btn btn-outline" type="button" id="btn-mb-credit" ${self ? 'disabled' : ''}>支払いを整理する</button>
@@ -583,20 +581,39 @@ function openMember(memberId, month) {
 
   // 記録フォーム
   const monthsBox = byId('mb-months');
-  const candidates = Object.values(S.status[memberId] ?? {})
-    .filter((r) => r.kind && r.fee > r.paid + r.reported).sort((a, b) => a.month.localeCompare(b.month))
-    .map((r) => ({ month: r.month, rem: r.fee - r.paid - r.reported, status: r.status, basis: r.fee_basis }));
-  monthsBox.innerHTML = candidates.length ? candidates.map((c) => `<label class="dues-month-pick"><input type="checkbox" name="mb-month" value="${esc(c.month)}" data-rem="${Number(c.rem)}" ${c.month === month ? 'checked' : ''}>
-      <span>${esc(A.fmtMonthJa(c.month))}<small>${esc(A.DUES_STATUS[c.status]?.label ?? '')} ${esc(A.yen(c.rem))}${c.basis && A.FEE_BASIS[c.basis] ? ' ' + esc(A.FEE_BASIS[c.basis]) : ''}</small></span></label>`).join('')
-    : '<span class="acct-sub">支払いが必要な月はありません</span>';
-  const syncAmount = () => {
-    const tot = Array.from(document.querySelectorAll('input[name="mb-month"]:checked')).reduce((s, c) => s + Number(c.dataset.rem), 0);
-    if (tot) byId('mb-amount').value = tot;
+  // 選べる月: 今月までで団費の残りがある月（差額ありの月は差額）。押した月が候補に無ければ何も選ばない
+  const fillMonths = (rows) => {
+    const candidates = rows
+      .filter((r) => r.kind && r.month <= CUR && r.fee > r.paid + r.reported).sort((a, b) => a.month.localeCompare(b.month))
+      .map((r) => ({ month: r.month, rem: r.fee - r.paid - r.reported, status: r.status, basis: r.fee_basis }));
+    const keep = document.querySelector('input[name="mb-month"]:checked')?.value ?? month;
+    monthsBox.innerHTML = candidates.length ? candidates.map((c) => `<label class="dues-month-pick"><input type="radio" name="mb-month" value="${esc(c.month)}" data-rem="${Number(c.rem)}" data-status="${esc(c.status)}" ${c.month === keep ? 'checked' : ''}>
+        <span>${esc(A.fmtMonthJa(c.month))}<small>${esc(A.DUES_STATUS[c.status]?.label ?? '')} ${esc(A.yen(c.rem))}${c.basis && A.FEE_BASIS[c.basis] ? ' ' + esc(A.FEE_BASIS[c.basis]) : ''}</small></span></label>`).join('')
+      : '<span class="acct-sub">支払いが必要な月はありません</span>';
+    syncAmount();
   };
-  monthsBox.addEventListener('change', syncAmount);
-  byId('mb-mode').addEventListener('change', (e) => { monthsBox.hidden = e.target.value !== 'pick'; if (!monthsBox.hidden) syncAmount(); });
-  if (month && candidates.some((c) => c.month === month)) { byId('mb-mode').value = 'pick'; monthsBox.hidden = false; syncAmount(); }
-  const pm = m.payment_method; if (pm) byId('mb-method').value = pm;
+  // 選んだ月の残りをそのまま受け取る額にする。差額ありの月は現金で受け取る（クレジットの人も）
+  const syncAmount = () => {
+    const c = document.querySelector('input[name="mb-month"]:checked');
+    byId('mb-amount').textContent = c ? `${A.fmtMonthJa(c.value)}分　${A.yen(Number(c.dataset.rem))}` : '月を選んでください';
+  };
+  // 差額ありの月を選んだときは方法を現金にする（月を選ぶ操作のときだけ。あとから方法を手で変えるのは可）
+  monthsBox.addEventListener('change', (e) => {
+    syncAmount();
+    if (e.target?.dataset?.status === 'partial') byId('mb-method').value = 'cash';
+  });
+  // クレジットの人は「月末の確認」で記録するので、ここの初期値は現金・振込だけ
+  byId('mb-method').value = m.payment_method === 'transfer' ? 'transfer' : 'cash';
+  fillMonths(Object.values(S.status[memberId] ?? {}));
+  // 画面で読んでいる範囲（直近12か月・選んだ年度）より前の未払いも選べるように、本人の分を発生開始から読み直す
+  const loadedFirst = Object.keys(S.status[memberId] ?? {}).sort()[0];
+  if (sum.first_month && (!loadedFirst || sum.first_month < loadedFirst)) {
+    const from = [sum.first_month, A.addMonth(CUR, -119)].sort()[1];
+    _sb.rpc('dues_status', { p_from: from, p_to: CUR, p_member: memberId }).then(({ data, error }) => {
+      if (error) { console.warn('団費の状態を読めませんでした', error); return; }
+      if (mbCtx?.memberId === memberId && monthsBox.isConnected) fillMonths((data ?? []).filter((r) => r.member_id === memberId));
+    });
+  }
   byId('btn-mb-record').addEventListener('click', recordPayment);
   byId('btn-mb-credit')?.addEventListener('click', applyCredit);
   byId('btn-mb-reviewed')?.addEventListener('click', markReviewed);
@@ -617,12 +634,12 @@ function openMember(memberId, month) {
 }
 async function refreshMember() { const id = mbCtx?.memberId; await loadAll(); if (id && byId('modal-member').classList.contains('open')) openMember(id); }
 async function recordPayment() {
-  const amount = Math.round(Number(byId('mb-amount').value));
-  if (!amount || amount <= 0) { toast('受け取った額を入力してください', 'error'); return; }
-  const pick = byId('mb-mode').value === 'pick';
-  const months = pick ? Array.from(document.querySelectorAll('input[name="mb-month"]:checked')).map((c) => c.value) : null;
-  if (pick && !months.length) { toast('充てる月を選んでください', 'error'); return; }
-  if (!confirm(`${memberName(mbCtx.memberId)} さんから ${A.yen(amount)}（${A.PAY_METHOD[byId('mb-method').value]}）を受け取ったことを記録します。よろしいですか？`)) return;
+  const picked = document.querySelector('input[name="mb-month"]:checked');
+  if (!picked) { toast('支払う月を選んでください', 'error'); return; }
+  const months = [picked.value];
+  const amount = Number(picked.dataset.rem);
+  if (!amount || amount <= 0) { toast('この月は支払いが必要ありません', 'error'); return; }
+  if (!confirm(`${memberName(mbCtx.memberId)} さんから ${A.fmtMonthJa(picked.value)}分 ${A.yen(amount)}（${A.PAY_METHOD[byId('mb-method').value]}）を受け取ったことを記録します。よろしいですか？`)) return;
   const { error } = await _sb.rpc('dues_record_payment', { p_member: mbCtx.memberId, p_amount: amount, p_method: byId('mb-method').value,
     p_received_date: byId('mb-date').value || null, p_months: months, p_note: null });
   if (error) { toast(A.errMsg(error), 'error'); return; }
@@ -974,7 +991,7 @@ ${A.fmtMonthJa(month)}分の団費のお支払いがまだ確認できており�
 ──
 東大阪吹奏楽団 会計`;
 }
-// その月が未払い・一部払いの団員（休団・在籍外は含まない）。直近12か月は loadAll で必ず読んでいる
+// その月が未払い・差額ありの団員（休団・在籍外は含まない）。直近12か月は loadAll で必ず読んでいる
 //   今月分（まだ期限前）と、送る本人（ご自身）は含めない
 function mailTargets(month) {
   return S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
