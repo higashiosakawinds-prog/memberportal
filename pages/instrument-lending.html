@@ -364,7 +364,8 @@ async function addByScan(code) {
   const it = S.items.find((x) => x.id === ins.id);
   if (!it || ['disposed', 'returned'].includes(it.condition)) return scanError(`「${ins.name}」は廃棄・返却済みのため貸し出せません`);
   if (busyItems().has(ins.id)) return scanError(`「${ins.name}」はほかの貸出に入っています`);
-  E.beep(true);
+  if (picked().has(ins.id)) { E.signal('dup'); flash('warn', `「${esc(ins.name)}」はもう追加しています`); return; }
+  E.signal('item');
   byId('n-search').value = '';
   renderPick(ins.id);
   flash('ok', `追加しました: ${esc(ins.name)}`);
@@ -506,7 +507,7 @@ function startPolling(id) {
     clearInterval(S.poll); S.poll = null;
     S.links.delete(id);
     if (data.status === 'submitted') {
-      E.beep(true);
+      E.signal('step');
       E.toast('誓約書が提出されました。内容を確認してください', 'success');
     } else {
       E.toast('この貸出の状態が変わりました（ほかの人が操作した可能性があります）');
@@ -603,9 +604,9 @@ async function handoverScan(code) {
   if (data.kind !== 'D' || !data.instrument) return scanError('備品の QR を読んでください');
   const ins = data.instrument;
   if (!S.current.lines.some((x) => x.instrument_id === ins.id)) return scanError(`「${ins.name}」はこの貸出に載っていません。渡す備品を確かめてください`);
-  if (S.handover.codes.has(ins.id)) { flash('warn', `「${esc(ins.name)}」はもう読んでいます`); return; }
+  if (S.handover.codes.has(ins.id)) { E.signal('dup'); flash('warn', `「${esc(ins.name)}」はもう読んでいます`); return; }
   S.handover.codes.set(ins.id, code);
-  E.beep(true);
+  E.signal(S.handover.codes.size === S.current.lines.length ? 'step' : 'item');
   flash('ok', `照合しました: ${esc(ins.name)}`);
   syncHandover();
   if (S.handover.codes.size === S.current.lines.length) scanner.stop();
@@ -658,7 +659,7 @@ function stageLent(l, box) {
 function flash(kind, html) {
   byId('flash').innerHTML = html ? `<div class="eq-flash eq-flash--${kind}">${html}</div>` : '';
 }
-function scanError(message) { E.beep(false); flash('ng', esc(message)); }
+function scanError(message) { E.signal('stop'); flash('ng', esc(message)); }
 async function onCode(raw) {
   const code = String(raw).trim();
   try {

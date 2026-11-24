@@ -117,21 +117,70 @@ const Equipment = (() => {
   }
 
   // ── 音とふるえ（読み取りの成否） ──
+  //   iPhone（Safari）は、画面に触れた直後以外に作った音の出し口を止めたままにすることがある。
+  //   最初に画面に触れたときに作って動かしておき、鳴らす前にも止まっていたら動かし直す
   let audioCtx = null;
-  function beep(ok = true) {
-    try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const o = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      o.type = ok ? 'sine' : 'square';
-      o.frequency.value = ok ? 1320 : 220;
-      g.gain.value = ok ? 0.12 : 0.18;
-      o.connect(g); g.connect(audioCtx.destination);
-      o.start();
-      o.stop(audioCtx.currentTime + (ok ? 0.09 : 0.35));
-    } catch { /* 音が出せない端末は無視 */ }
-    try { navigator.vibrate?.(ok ? 40 : [120, 60, 120]); } catch { /* 無視 */ }
+  function audio() {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});   // suspended のほか、iPhone の interrupted（電話のあとなど）も
+    return audioCtx;
   }
+  const unlockAudio = () => {
+    try {
+      const ctx = audio();
+      const b = ctx.createBufferSource();   // 無音を一度鳴らして出し口を動かす
+      b.buffer = ctx.createBuffer(1, 1, 22050);
+      b.connect(ctx.destination);
+      b.start(0);
+      if (ctx.state === 'running') ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.removeEventListener(t, unlockAudio, true));
+    } catch { /* 音が出せない端末は無視 */ }
+  };
+  ['pointerdown', 'touchend', 'keydown'].forEach((t) => document.addEventListener(t, unlockAudio, true));
+  // 読み取りの合図（音・ふるえ・カメラの枠の色）。5種類（2026-11-24 団長決定）
+  //   item: 備品を記録・登録できた（高い「ピッ」）
+  //   step: 次の段階に進んだ・終わった（上がる「ピポッ」）
+  //   warn: 記録はできたが、記録と違う（中くらいの「ピピッ」）
+  //   dup:  もう記録済みで何も変わっていない（低くやわらかい「ポッ」）
+  //   stop: 記録されていない・確認が要る。画面を見る（低い「ブーッ」）
+  //   iPhone は消音のとき音が出ず、ブラウザからは震えないため、カメラの枠を色で光らせる（緑・黄・赤）
+  const SIGNALS = {
+    item: { tones: [[1320, 0, 0.08]], type: 'sine', gain: 0.12, vib: 40, frame: 'ok' },
+    step: { tones: [[880, 0, 0.07], [1320, 0.09, 0.09]], type: 'sine', gain: 0.12, vib: [30, 40, 60], frame: 'ok' },
+    warn: { tones: [[990, 0, 0.07], [990, 0.13, 0.07]], type: 'triangle', gain: 0.16, vib: [60, 60, 60], frame: 'warn' },
+    dup:  { tones: [[520, 0, 0.1]], type: 'sine', gain: 0.09, vib: 20, frame: 'warn' },
+    stop: { tones: [[220, 0, 0.35]], type: 'square', gain: 0.18, vib: [120, 60, 120], frame: 'ng' },
+  };
+  let frameTimer = null;
+  function signal(kind) {
+    const sg = SIGNALS[kind] ?? SIGNALS.item;
+    try {
+      const ctx = audio();
+      const t0 = ctx.currentTime;
+      sg.tones.forEach(([freq, at, len]) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = sg.type;
+        o.frequency.value = freq;
+        g.gain.value = sg.gain;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0 + at);
+        o.stop(t0 + at + len);
+      });
+    } catch { /* 音が出せない端末は無視 */ }
+    try { navigator.vibrate?.(sg.vib); } catch { /* 無視 */ }
+    try {
+      document.querySelectorAll('.eq-camera').forEach((el) => {
+        el.classList.remove('eq-camera--ok', 'eq-camera--warn', 'eq-camera--ng');
+        void el.offsetWidth;   // 続けて同じ色でも光り直す
+        el.classList.add(`eq-camera--${sg.frame}`);
+      });
+      clearTimeout(frameTimer);
+      frameTimer = setTimeout(() => document.querySelectorAll('.eq-camera')
+        .forEach((el) => el.classList.remove('eq-camera--ok', 'eq-camera--warn', 'eq-camera--ng')), 600);
+    } catch { /* 無視 */ }
+  }
+  // 以前の呼び方（成功／エラー）
+  function beep(ok = true) { signal(ok ? 'item' : 'stop'); }
 
   // ── 続けて読むカメラ ──
   //   onCode(text) が Promise を返す間は次を読まない。同じ QR は holdMs の間は無視する（映り続けるため）
@@ -302,7 +351,7 @@ const Equipment = (() => {
     QR_PREFIX, CATEGORY, OWNERSHIP, CONDITION, PLACE_KIND, QR_KIND, PLACE_QR_KIND, LOAN_STATUS,
     esc, toast, errMsg, me, isManager, canVehicle, byId, fmtDateTime, fmtDate, todayStr, memberName,
     qrText, typeDot, numChip, typeLabel, conditionBadge, loanBadge, placeText, placeHtml,
-    beep, createScanner, drawQr, printLabels, LABEL_SIZES, printArea, loadMembers, onModalClose,
+    beep, signal, createScanner, drawQr, printLabels, LABEL_SIZES, printArea, loadMembers, onModalClose,
     WORKS, myWorks, renderWorkNav,
   };
 })();
