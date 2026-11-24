@@ -145,7 +145,7 @@
 //      input    = waiting                         … 借りる人の入力待ち（入力用 QR を出している間は5秒ごとに提出を確かめる）
 //      review   = submitted かつ 承認前           … 誓約書の確認・承認／差し戻し
 //      handover = submitted かつ approved_at あり … 引き渡し（第4条の状態確認＋渡す備品の QR をすべて読む）→ 所在が貸出先へ
-//      lent     = active                          … 貸出中。返却は「QR 読み取り」で誓約書の QR を読む（なくしたときは貸出から選ぶ）
+//      lent     = active                          … 貸出中。返却は「移動の記録」で誓約書の QR を読む（なくしたときは貸出から選ぶ）
 //      returned / cancelled
 //    入力用リンク: pledge-form.html#t=<合言葉>（# 以降はサーバーに送られない）
 // ════════════════════════════════════════════════════════════
@@ -630,7 +630,7 @@ async function handover(l) {
   await reloadAndShow();
 }
 
-// 5. 貸出中（返却は QR 読み取りで誓約書の QR を読む）
+// 5. 貸出中（返却は 移動の記録で誓約書の QR を読む）
 function stageLent(l, box) {
   const just = S.justHanded === l.id;
   S.justHanded = null;

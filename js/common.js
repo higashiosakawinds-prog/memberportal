@@ -119,7 +119,7 @@ const MAINTENANCE_CONFIG = {
   instruments:        false,  // 備品一覧
   'instrument-lending': false, // 貸出（誓約書）
   equipment:          false,  // 備品管理（入口・v2.00）
-  'eq-scan':          false,  // QR 読み取り（v2.00）
+  'eq-scan':          false,  // 移動の記録（v2.00）
   'eq-history':       false,  // 移動履歴（v2.00）
   'eq-admin':         false,  // QR コード管理（v2.00）
   contact:            false,  // 連絡網
@@ -352,7 +352,7 @@ const ROLE_PERMISSIONS = {
   nav_instruments:        ['all'],                                       // 備品一覧（全員）
   nav_instrument_lending: ['gm', 'leader','subleader','equipment'],       // 貸出（誓約書）
   nav_equipment:          ['all'],                                       // 備品管理（入口。中の作業は下の権限で出し分け）
-  nav_eq_scan:            ['all'],                                       // QR 読み取り（全員）
+  nav_eq_scan:            ['all'],                                       // 移動の記録（全員）
   nav_eq_history:         ['all'],                                       // 移動履歴（全員＝自分の分、備品委員＝全件）
   nav_eq_admin:           ['gm', 'leader','subleader','equipment'],       // QR コード管理（場所・車両・ラベル印刷）
   nav_contact:            ['gm', 'leader','subleader', 'safety'],        // 連絡網（役職限定）
@@ -517,7 +517,7 @@ const NAV_ITEMS = [
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"/></svg>`,
       },
       {
-        // v2.00: QR 読み取り・移動履歴・貸出（誓約書）・QR コード管理をまとめた入口（equipment.html で作業を選ぶ）
+        // v2.00: 移動の記録・移動履歴・貸出（誓約書）・QR コード管理をまとめた入口（equipment.html で作業を選ぶ）
         id: 'equipment', permKey: 'nav_equipment', label: '備品管理', href: 'pages/equipment.html',
         activeFor: ['eq-scan', 'eq-history', 'instrument-lending', 'eq-admin'],
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75v-.75zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z"/></svg>`,
@@ -594,7 +594,7 @@ function getPageLabel(pageId) {
     instruments:          '備品一覧',
     'instrument-lending': '貸出（誓約書）',
     equipment:            '備品管理',
-    'eq-scan':            'QR 読み取り',
+    'eq-scan':            '移動の記録',
     'eq-history':         '移動履歴',
     'eq-admin':           'QR コード管理',
     contact:              '連絡網',
