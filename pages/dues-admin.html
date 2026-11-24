@@ -283,7 +283,7 @@ const SHORT = { paid: '済', partial: '差額', reported: '確認待ち', unpaid
 
 const S = {
   members: [], summary: {}, status: {}, payments: [], allocs: [], periods: [], fees: [], overrides: [], refunds: [],
-  carrierPeriods: [], feeRateBp: 0,
+  carrierPeriods: [], feeRateBp: 0, closedMonths: [],
   fy: A.fiscalYearOf(A.todayStr()), tab: null,
 };
 const byId = (id) => document.getElementById(id);
@@ -304,7 +304,7 @@ async function loadAll() {
     const months = fyMonths(S.fy);
     const from = [months[0], A.addMonth(CUR, -12)].sort()[0];   // 督促は先月から12か月前まで選べる
     const to = [months[11], CUR].sort()[1];
-    const [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps] = await Promise.all([
+    const [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps, prd] = await Promise.all([
       _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana,part,category,email,payment_method,roles').order('last_kana').order('first_kana'),
       _sb.rpc('dues_member_summary'),
       _sb.rpc('dues_status', { p_from: from, p_to: to }),
@@ -316,8 +316,9 @@ async function loadAll() {
       _sb.from('dues_refunds').select('*').order('created_at', { ascending: false }),
       _sb.from('dues_config').select('key,value'),
       _sb.from('dues_carrier_periods').select('member_id,started_at,ended_at').order('started_at'),
+      _sb.from('acct_periods').select('month,status'),   // カードの入金確認の件数を「締める月」で数えるため
     ]);
-    const err = [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps].find((r) => r.error)?.error;
+    const err = [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps, prd].find((r) => r.error)?.error;
     if (err) throw err;
     S.members = mem.data ?? [];
     S.summary = Object.fromEntries((sum.data ?? []).map((r) => [r.member_id, r]));
@@ -331,6 +332,7 @@ async function loadAll() {
     S.refunds = rfs.data ?? [];
     S.feeRateBp = Number((cfg.data ?? []).find((r) => r.key === 'card_fee_rate_bp')?.value ?? 0);
     S.carrierPeriods = cps.data ?? [];
+    S.closedMonths = (prd.data ?? []).filter((p) => p.status === 'closed').map((p) => p.month).sort();
   } catch (e) {
     byId('load-error').hidden = false;
     byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（誤った操作を防ぐため、読み込めるまで操作しないでください）`;
@@ -343,7 +345,8 @@ function renderCounts() {
   const set = (id, n) => { const el = byId(id); el.hidden = !n; el.textContent = n; };
   set('cnt-post', S.payments.filter((p) => p.status === 'confirmed' && !p.ledger_entry_id && !p.legacy).length
     + S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).length);
-  set('cnt-monthly', pendingConfirms().length);
+  // カードの入金確認: 締める月のまだ記録していない人＋確認待ち（会計管理の入口と同じ数え方・11/25 団長）
+  set('cnt-monthly', (closingMonth() ? cardRows(closingMonth()).todo.length : 0) + pendingConfirms().length);
   set('cnt-carrier', S.refunds.filter((r) => r.kind === 'carrier' && r.status === 'pending').length);
 }
 
@@ -807,7 +810,9 @@ function fillMonthlySelect() {
   sel.innerHTML = months.map((m) => `<option value="${m}">${A.fmtMonthJa(m)}${m === CUR ? '（今月）' : ''}</option>`).join('');
   // 会計管理（入口）から来たときは、入口で数えた月（?month=）を開く
   const want = new URLSearchParams(location.search).get('month');
-  sel.value = want && months.includes(want) ? want : CUR;
+  // ?month= が無いときは、タブの数字と同じ「締める月」（すべて締め済みなら今月）
+  const def = closingMonth() && months.includes(closingMonth()) ? closingMonth() : CUR;
+  sel.value = want && months.includes(want) ? want : def;
 }
 // カードの入金確認はクレジットの人だけ（現金は QR で記録する）。記録する額はカードの請求額（区分の通常の額）
 const monthlyRow = (memberId) => S.status[memberId]?.[byId('mo-month').value];
@@ -834,16 +839,29 @@ function chargeText(r, month, charge, rem) {
   if (charge > rem) return `${head}<br><b class="acct-note-wait">→ カードの請求が団費より ${esc(A.yen(charge - Math.max(rem, 0)))} 多いので、その分を現金で返金</b>（「現金の受け渡し」の渡すものに出ます）`;
   return `${head}<br><b class="acct-note-wait">→ 足りない ${esc(A.yen(rem - charge))}は現金で受け取ります</b>`;
 }
+// 締める月: 締め済みの最後の月の次の月（締めた月が無ければ先月）。今月はまだ締められないので null（会計管理の入口と同じ）
+function closingMonth() {
+  const c = S.closedMonths;
+  const m = c.length ? A.addMonth(c[c.length - 1], 1) : A.addMonth(CUR, -1);
+  return m < CUR ? m : null;
+}
+// その月のカードの入金確認の対象（クレジットの人）。記録済み・ほかの方法で払い済みは done、残りは todo
+const whyOf = (r) => (r.fee > 0 && Math.max(0, r.fee - r.paid - r.reported) <= 0 ? (r.reported ? '確認待ちあり' : '支払い済み') : '');
+function cardRows(month) {
+  const rows = S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
+    .filter(({ m, r }) => r && r.kind && m.payment_method === 'credit' && Number(r.card_charge || 0) > 0);
+  return {
+    rows,
+    done: rows.filter(({ m, r }) => chargedThisMonth(m.id, month) || whyOf(r)),
+    todo: rows.filter(({ m, r }) => !chargedThisMonth(m.id, month) && !whyOf(r)),
+  };
+}
 function renderMonthly() {
   fillMonthlySelect();
   renderPendingConfirms();
   const month = byId('mo-month').value;
-  const rows = S.members.map((m) => ({ m, r: S.status[m.id]?.[month] }))
-    .filter(({ m, r }) => r && r.kind && m.payment_method === 'credit' && Number(r.card_charge || 0) > 0);
-  const whyOf = (r) => (r.fee > 0 && Math.max(0, r.fee - r.paid - r.reported) <= 0 ? (r.reported ? '確認待ちあり' : '支払い済み') : '');
   // 記録済み（カードの入金を記録した人）と、ほかの方法で払い済みの人は畳む。選べるのは残りの人だけ
-  const done = rows.filter(({ m, r }) => chargedThisMonth(m.id, month) || whyOf(r));
-  const todo = rows.filter(({ m, r }) => !chargedThisMonth(m.id, month) && !whyOf(r));
+  const { rows, done, todo } = cardRows(month);
   const left = todo.length;
   byId('mo-count').textContent = `クレジットの人 ${rows.length}人`;
   renderKpis('mo-kpis', [
@@ -1168,7 +1186,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   A.renderWorkNav('dues-admin');
   // 現金の受け渡しは独立したページに移った（v2.00 §20 Q5）
-  if (location.hash === '#cash') { location.replace('cash-desk.html'); return; }
+  if (location.hash === '#cash') { location.replace('cash-desk.html#receive'); return; }   // 旧「現金」タブは受け取りが主だった
   byId('tabs').hidden = false;
   byId('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   byId('btn-reload').addEventListener('click', () => loadAll().then(() => toast('最新の内容にしました', 'success')).catch(() => {}));

@@ -464,7 +464,8 @@ function applyInitialMode() {
   const hash = location.hash.replace('#', '');
   const member = params.get('member');
   if (member) { setMode('give'); openDetail(member); return; }
-  setMode(['receive', 'give'].includes(hash) ? hash : 'receive');
+  // # が無いとき（サイドバー・上の帯から）は「渡す」。受け取るときは入口の「団費を受け取る」（#receive）から開く（11/25 団長）
+  setMode(['receive', 'give'].includes(hash) ? hash : 'give');
 }
 </script>
 </body>
