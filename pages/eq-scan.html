@@ -185,7 +185,7 @@ function flash(kind, html, { resumeButton = false, resumeLabel = '読み取り�
   if (resumeButton) byId('btn-resume').addEventListener('click', () => { flash('', ''); scanner?.resume(); });
 }
 function error(message, { fromList = false } = {}) {
-  E.beep(false);
+  E.signal('stop');
   scanner?.pause();
   flash('ng', esc(message), { resumeButton: true, resumeLabel: fromList ? '閉じる' : '読み取りを続ける' });
   if (fromList) E.toast(message, 'error');   // 一覧・プルダウンから操作したときは、画面の下の表示が見えないことがあるので通知も出す
@@ -320,7 +320,7 @@ async function readFrom(code) {
   if (!r.place) return error('この QR はまだ何にもひもづいていません（備品委員が「備品管理 → QR コード管理」でひもづけます）');
   if (S.returnMode && r.place.kind !== 'loan') return error('誓約書の「返却用 QR」を読んでください（場所の QR が読まれました）。QR がないときは「貸出中の一覧から選ぶ」を使ってください');
   S.from = r; S.fromCode = code; S.step = 'to';
-  E.beep(true);
+  E.signal('step');
   flash('ok', `移動元: ${esc(placeName(r.place))}`);
   renderSteps();
 }
@@ -342,7 +342,7 @@ async function startMove(r, code) {
   S.to = r; S.toCode = code ?? '';
   S.session = data.session_id;
   S.fromLoan = data.from_loan; S.toLoan = data.to_loan;
-  E.beep(true);
+  E.signal('step');
   if (S.fromLoan) {
     S.step = 'return';
     renderReturnCheck();
@@ -363,11 +363,12 @@ async function readItem(target, force) {
   if (err) throw err;
   const ins = data.instrument;
   if (data.result === 'duplicate') {
+    E.signal('dup');
     flash('warn', `「${esc(ins.name)}」はもう記録しています`);
     return null;
   }
   if (data.result === 'mismatch') {
-    E.beep(false);
+    E.signal('stop');
     scanner?.pause();
     S.pendingMismatch = { target, instrument: ins };
     const last = ins.last_moved_at ? `（最後: ${ins.last_moved_by_name ?? '—'}さん ${E.fmtDateTime(ins.last_moved_at)}）` : '';
@@ -377,7 +378,7 @@ async function readItem(target, force) {
     openModal('modal-mismatch');
     return null;
   }
-  E.beep(true);
+  E.signal(data.loan_returned ? 'step' : data.mismatch ? 'warn' : 'item');
   S.results.unshift({ move_id: data.move_id, instrument: ins, mismatch: data.mismatch, cancelled: false });
   if (S.toLoan) S.toLoan.items.forEach((it) => { if (it.instrument_id === ins.id) it.lent_at = new Date().toISOString(); });
   if (S.fromLoan) S.fromLoan.items.forEach((it) => { if (it.instrument_id === ins.id) it.returned_at = new Date().toISOString(); });
@@ -385,7 +386,7 @@ async function readItem(target, force) {
   renderResults();
   renderLoanItems();
   if (!byId('pick-items').hidden) renderPickItems();
-  if (data.loan_returned) await finishMove();
+  if (data.loan_returned) await finishMove(true);
   return ins;   // 貸出の備品がそろったら、そのまま完了にする
 }
 
@@ -441,17 +442,20 @@ async function cancelResult(i) {
   renderLoanItems();
 }
 
-async function finishMove() {
+async function finishMove(quiet = false) {
   scanner?.stop();
   let summary = { moved: 0, mismatch: 0 };
+  let ok = false;
   try {
     const { data, error: err } = await _sb.rpc('eq_finish_session', { p_session: S.session });
     if (err) throw err;
     summary = data;
+    ok = true;
   } catch (e) {
     E.toast(`完了の記録に失敗しました（読んだ分は記録されています）: ${E.errMsg(e)}`, 'error');
   }
   S.step = 'done';
+  if (!quiet) E.signal(ok ? 'step' : 'stop');   // 返却がすべて済んで自動で完了したときは、記録のときに鳴らしている
   renderSteps();
   byId('loan-items').hidden = true;
   const items = S.results.filter((r) => !r.cancelled);
@@ -486,7 +490,7 @@ async function startInventoryPlace(r) {
 }
 function startInventory(r, data) {
   S.from = r; S.session = data.session_id; S.step = 'items'; S.inv.expected = Number(data.expected) || 0;
-  E.beep(true);
+  E.signal('step');
   flash('ok', `${esc(placeName(r.place))} の棚卸しを始めます（記録では ${esc(data.expected)} 件あるはずです）`);
   renderSteps();
 }
@@ -498,8 +502,8 @@ async function readInvItem(target) {
     : await _sb.rpc('eq_inventory_add', { p_session: S.session, p_instrument: target.id });
   if (err) throw err;
   const ins = data.instrument;
-  if (data.result === 'duplicate') { flash('warn', `「${esc(ins.name)}」はもう登録しています`); return null; }
-  E.beep(data.result === 'here');
+  if (data.result === 'duplicate') { E.signal('dup'); flash('warn', `「${esc(ins.name)}」はもう登録しています`); return null; }
+  E.signal(data.result === 'here' ? 'item' : 'warn');
   S.inv.scanned.unshift({ instrument: ins, result: data.result });
   if (data.result === 'here') S.inv.here += 1; else S.inv.elsewhere += 1;
   flash(data.result === 'here' ? 'ok' : 'warn', data.result === 'here'
@@ -634,6 +638,7 @@ async function applyInventory() {
     const { data, error: err } = await _sb.rpc('eq_inventory_apply', { p_session: S.session, p_found: found, p_missing: missing });
     if (err) throw err;
     S.step = 'done';
+    E.signal('step');
     renderSteps();
     byId('inv-report').hidden = true;
     byId('done-area').hidden = false;
@@ -745,6 +750,7 @@ async function pickPlace(sel) {
     } else if (sel.dataset.pickPlace === 'from') {
       // 移動先を決める前なら選び直せる（記録はまだ始まっていない）
       S.from = r; S.fromCode = ''; S.step = 'to';
+      E.signal('step');
       flash('ok', `移動元: ${esc(placeName(r.place))}`);
       renderSteps();
     } else if (S.step === 'to') {
