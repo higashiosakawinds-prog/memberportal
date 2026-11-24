@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QR 読み取り — 東大阪吹奏楽団</title>
+  <title>移動の記録 — 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
@@ -21,7 +21,7 @@
     <div class="page-header fade-in">
       <div>
         <p class="page-header__eyebrow">EQUIPMENT</p>
-        <h1 class="page-header__title">QR 読み取り</h1>
+        <h1 class="page-header__title">移動の記録</h1>
       </div>
     </div>
 
@@ -76,6 +76,12 @@
         <input class="form-control" id="manual-code" maxlength="20" placeholder="QR の下の8文字を入力">
         <button class="btn btn-outline" type="submit">読む</button>
       </form>
+      <!-- 備品を QR を使わずに選ぶ（移動のときだけ。貸出・返却では出さない。2026-11-24 M2・M3）。移動元・移動先は上の段のプルダウンで選ぶ -->
+      <div id="pick-items" hidden style="margin-top:var(--space-3);max-width:720px;">
+        <label class="form-label" for="pick-q" style="border-top:1px solid var(--gray-200);padding-top:var(--space-3);">QR なしで、一覧から記録する</label>
+        <input class="form-control" id="pick-q" placeholder="名前・番号で探す" autocomplete="off">
+        <ul class="eq-results" id="pick-list" style="margin-top:var(--space-2);max-height:50vh;overflow-y:auto;"></ul>
+      </div>
       <p class="form-hint" id="noqr-wrap" hidden style="margin-top:var(--space-3);">
         返却で、借りる人が誓約書の QR をなくしたとき:
         <button class="btn btn-sm btn-outline" type="button" id="btn-noqr">貸出中の一覧から選ぶ</button>
@@ -139,8 +145,10 @@
 <script>
 'use strict';
 // ════════════════════════════════════════════════════════════
-//  QR 読み取り（全団員）
+//  移動の記録（全団員）
 //    移動: 移動元 → 移動先 → 備品（自動で続けて読む。エラーのときは止まる）→ 完了
+//      QR を使わずに一覧から選んでもよい（場所はプルダウン、備品は一覧。貸出・返却では出さない）。
+//      運ぶ備品をすべて記録しなくてもよい（所在は棚卸しで確かめる。2026-11-22 幹部ミーティング M2・M3）
 //    棚卸し（備品管理者）: 場所 → その場の備品を続けて読む → 結果を見て所在を直す
 //    判定はすべて DB（eq_start_move / eq_scan_item など）。画面は結果を出すだけ
 // ════════════════════════════════════════════════════════════
@@ -159,6 +167,8 @@ const S = {
   pendingMismatch: null,   // { code, instrument }
   returnMode: false,       // 返却モード（#return / #loan=<id> で開いたとき）: 移動元は誓約書の QR だけ
   noQr: false,             // 誓約書の QR なしで、貸出を選んで返却を始めた
+  places: null,            // 一覧から選ぶ用: 使っている場所（貸出先を除く）
+  instruments: null,       // 一覧から選ぶ用: 備品（廃棄・返却済みを除く）
 };
 let scanner = null;
 
@@ -167,25 +177,28 @@ function placeName(p) {
   if (!p) return '';
   return `${p.name}（${E.PLACE_KIND[p.kind] ?? ''}）`;
 }
-function flash(kind, html, { resumeButton = false } = {}) {
+function flash(kind, html, { resumeButton = false, resumeLabel = '読み取りを続ける' } = {}) {
   byId('flash').innerHTML = html
-    ? `<div class="eq-flash eq-flash--${kind}">${html}${resumeButton ? '<div><button class="btn btn-sm btn-outline" id="btn-resume">読み取りを続ける</button></div>' : ''}</div>`
+    ? `<div class="eq-flash eq-flash--${kind}">${html}${resumeButton ? `<div><button class="btn btn-sm btn-outline" id="btn-resume">${esc(resumeLabel)}</button></div>` : ''}</div>`
     : '';
   if (resumeButton) byId('btn-resume').addEventListener('click', () => { flash('', ''); scanner?.resume(); });
 }
-function error(message) {
+function error(message, { fromList = false } = {}) {
   E.beep(false);
   scanner?.pause();
-  flash('ng', esc(message), { resumeButton: true });
+  flash('ng', esc(message), { resumeButton: true, resumeLabel: fromList ? '閉じる' : '読み取りを続ける' });
+  if (fromList) E.toast(message, 'error');   // 一覧・プルダウンから操作したときは、画面の下の表示が見えないことがあるので通知も出す
 }
 
 function renderSteps() {
   const st = S.step;
+  // 移動元・移動先は、上の段でプルダウンからも選べる（移動だけ。返却の流れ・誓約書の QR を移動元にしたときは出さない）
+  const pickPlaceOn = S.mode === 'move' && !S.returnMode && (st === 'from' || (st === 'to' && S.from?.place?.kind !== 'loan'));
   let steps;
   if (S.mode === 'move') {
     steps = [
-      { no: '① 移動元', val: S.from ? placeName(S.from.place) : '—', cur: st === 'from', done: !!S.from },
-      { no: '② 移動先', val: S.to ? placeName(S.to.place) : '—', cur: st === 'to', done: !!S.to },
+      { no: '① 移動元', val: S.from ? placeName(S.from.place) : '—', cur: st === 'from', done: !!S.from, pick: (st === 'from' || st === 'to') && pickPlaceOn },
+      { no: '② 移動先', val: S.to ? placeName(S.to.place) : '—', cur: st === 'to', done: !!S.to, pick: st === 'to' && pickPlaceOn },
       { no: '③ 備品', val: `${S.results.filter((r) => !r.cancelled).length} 件`, cur: st === 'items' || st === 'return', done: st === 'done' },
     ];
   } else {
@@ -196,15 +209,18 @@ function renderSteps() {
     ];
   }
   byId('steps').innerHTML = steps.map((x) => `
-    <div class="eq-step${x.cur ? ' is-current' : ''}${x.done ? ' is-done' : ''}">
-      <div class="eq-step__no">${esc(x.no)}</div><div class="eq-step__val">${esc(x.val)}</div>
+    <div class="eq-step${x.cur ? ' is-current' : ''}${x.done ? ' is-done' : ''}${x.pick ? ' eq-step--pick' : ''}">
+      <div class="eq-step__no">${esc(x.no)}</div><div class="eq-step__val">${x.pick ? (x.done ? `${esc(x.val)} ▾` : (S.places ? '押して選ぶ ▾' : '読み込み中…')) : esc(x.val)}</div>
+      ${x.pick ? `<select data-pick-place="${x.no.startsWith('①') ? 'from' : 'to'}" aria-label="${esc(x.no)}を選ぶ"><option value="">選んでください</option></select>` : ''}
     </div>`).join('');
 
   const prompts = {
-    from: S.returnMode ? '借りる人の誓約書にある「返却用 QR」を読んでください' : '移動元（今ある場所）の QR を読んでください',
-    to: S.returnMode ? '返却先（しまう場所）の QR を読んでください' : '移動先（運ぶ先）の QR を読んでください',
+    from: S.returnMode ? '借りる人の誓約書にある「返却用 QR」を読んでください' : '移動元（今ある場所）の QR を読むか、上の「① 移動元」で選んでください',
+    to: S.returnMode ? '返却先（しまう場所）の QR を読んでください' : '移動先（運ぶ先）の QR を読むか、上の「② 移動先」で選んでください',
     return: '返却のチェックをしてください',
-    items: S.mode === 'move' ? '備品の QR を続けて読んでください（自動で記録されます）' : 'この場所にある備品の QR を続けて読んでください',
+    items: S.mode === 'move'
+      ? (S.fromLoan || S.toLoan ? '備品の QR を続けて読んでください（自動で記録されます）' : '運ぶ備品の QR を読むか、下の一覧の「記録」を押してください')
+      : 'この場所にある備品の QR を続けて読んでください',
     place: '棚卸しする場所（保管先・練習場所・車両）の QR を読んでください',
     report: '結果を確かめて、所在を直すものを選んでください',
     done: '',
@@ -216,6 +232,10 @@ function renderSteps() {
   byId('btn-finish').textContent = S.mode === 'move' ? '完了' : '読み終わったので結果を見る';
   byId('return-check').hidden = st !== 'return';
   byId('noqr-wrap').hidden = !(S.mode === 'move' && st === 'from' && E.isManager());
+  if (pickPlaceOn) fillPlaceSelect();
+  const pickItemsOn = S.mode === 'move' && st === 'items' && !S.fromLoan && !S.toLoan;
+  byId('pick-items').hidden = !pickItemsOn;
+  if (pickItemsOn) renderPickItems();
   if (!scanning) scanner?.stop();
 }
 
@@ -223,7 +243,7 @@ function renderResults() {
   const area = byId('result-area');
   if (S.mode === 'move') {
     area.hidden = !S.results.length;
-    byId('result-title').textContent = `読んだ備品（${S.results.filter((r) => !r.cancelled).length} 件）`;
+    byId('result-title').textContent = `記録した備品（${S.results.filter((r) => !r.cancelled).length} 件）`;
     byId('results').innerHTML = S.results.map((r, i) => `
       <li class="${r.cancelled ? 'is-cancelled' : ''}">
         ${E.typeDot(r.instrument.ownership_type)}
@@ -305,9 +325,16 @@ async function readTo(code) {
   if (r.kind === 'D') return error('移動先は場所（車両・保管先・練習場所・貸出先）の QR です。備品の QR は移動先のあとに読みます');
   if (!r.place) return error('この QR はまだ何にもひもづいていません（備品委員が「備品管理 → QR コード管理」でひもづけます）');
   if (r.place.id === S.from.place.id) return error('移動元と移動先が同じです。移動先の QR を読んでください');
-  const { data, error: err } = await _sb.rpc('eq_start_move', { p_from: S.fromCode, p_to: code });
+  await startMove(r, code);
+}
+
+// 移動元・移動先がそろったら記録を始める（どちらかを一覧から選んだときは場所の ID で始める）
+async function startMove(r, code) {
+  const { data, error: err } = S.fromCode && code
+    ? await _sb.rpc('eq_start_move', { p_from: S.fromCode, p_to: code })
+    : await _sb.rpc('eq_start_move_places', { p_from: S.from.place.id, p_to: r.place.id });
   if (err) throw err;
-  S.to = r; S.toCode = code;
+  S.to = r; S.toCode = code ?? '';
   S.session = data.session_id;
   S.fromLoan = data.from_loan; S.toLoan = data.to_loan;
   E.beep(true);
@@ -317,32 +344,33 @@ async function readTo(code) {
     flash('ok', `${esc(placeName(S.from.place))} → ${esc(placeName(S.to.place))}`);
   } else {
     S.step = 'items';
-    flash('ok', `${esc(placeName(S.from.place))} → ${esc(placeName(S.to.place))}。備品の QR を続けて読んでください`);
+    flash('ok', `${esc(placeName(S.from.place))} → ${esc(placeName(S.to.place))}。運ぶ備品の QR を読むか、一覧から選んでください`);
   }
   renderSteps();
   renderLoanItems();
 }
 
-async function readItem(code, force) {
-  const { data, error: err } = await _sb.rpc('eq_scan_item', {
-    p_session: S.session, p_code: code, p_force: force, p_client_at: new Date().toISOString(),
-  });
+// target: QR の文字列、または一覧から選んだ備品 { id }
+async function readItem(target, force) {
+  const { data, error: err } = typeof target === 'string'
+    ? await _sb.rpc('eq_scan_item', { p_session: S.session, p_code: target, p_force: force, p_client_at: new Date().toISOString() })
+    : await _sb.rpc('eq_move_item', { p_session: S.session, p_instrument: target.id, p_force: force, p_client_at: new Date().toISOString() });
   if (err) throw err;
   const ins = data.instrument;
   if (data.result === 'duplicate') {
-    flash('warn', `「${esc(ins.name)}」はもう読んでいます`);
-    return;
+    flash('warn', `「${esc(ins.name)}」はもう記録しています`);
+    return null;
   }
   if (data.result === 'mismatch') {
     E.beep(false);
     scanner?.pause();
-    S.pendingMismatch = { code, instrument: ins };
+    S.pendingMismatch = { target, instrument: ins };
     const last = ins.last_moved_at ? `（最後: ${ins.last_moved_by_name ?? '—'}さん ${E.fmtDateTime(ins.last_moved_at)}）` : '';
     byId('mm-text').innerHTML = ins.location_lost
       ? `「${esc(ins.name)}」は棚卸しで<strong>所在不明</strong>になっていた備品です${esc(last)}。`
       : `「${esc(ins.name)}」は <strong>${esc(where(ins))}</strong> にあるはずです${esc(last)}。<br>移動元「${esc(S.from.place.name)}」とは違います。`;
     openModal('modal-mismatch');
-    return;
+    return null;
   }
   E.beep(true);
   S.results.unshift({ move_id: data.move_id, instrument: ins, mismatch: data.mismatch, cancelled: false });
@@ -351,7 +379,9 @@ async function readItem(code, force) {
   flash('ok', `記録しました: ${esc(ins.name)}${data.loan_returned ? '<br>この貸出の備品がすべて返却されました（返却済み）' : ''}`);
   renderResults();
   renderLoanItems();
-  if (data.loan_returned) await finishMove();   // 貸出の備品がそろったら、そのまま完了にする
+  if (!byId('pick-items').hidden) renderPickItems();
+  if (data.loan_returned) await finishMove();
+  return ins;   // 貸出の備品がそろったら、そのまま完了にする
 }
 
 function renderReturnCheck() {
@@ -424,11 +454,11 @@ async function finishMove() {
   byId('done-body').innerHTML = `
     <h2 class="acct-section__title">完了しました</h2>
     <p style="margin:var(--space-3) 0;"><strong>${esc(placeName(S.from.place))}</strong> → <strong>${esc(placeName(S.to.place))}</strong></p>
-    <p><span class="eq-count">${esc(summary.moved)}</span> 件の備品を記録しました${summary.mismatch ? `（うち所在のずれ ${esc(summary.mismatch)} 件）` : ''}。</p>
+    <p>${Number(summary.moved) ? `<span class="eq-count">${esc(summary.moved)}</span> 件の備品を記録しました${summary.mismatch ? `（うち所在のずれ ${esc(summary.mismatch)} 件）` : ''}。` : '備品は記録しませんでした。'}</p>
     <ul class="eq-checklist">${items.map((r) => `<li>${esc(r.instrument.name)} <span class="eq-num">${esc(r.instrument.number)}</span></li>`).join('')}</ul>
     ${S.fromLoan ? `<p class="form-hint" style="margin-bottom:var(--space-3);">貸出 No.${esc(S.fromLoan.loan_no)}: ${S.fromLoan.items.every((it) => !it.lent_at || it.returned_at) ? '<strong>すべて返却済みになりました。</strong>' : 'まだ返っていない備品があります（貸出中のままです）。'}</p>` : ''}
     <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;">
-      <button class="btn btn-primary" id="btn-again">${S.fromLoan ? '続けて別の返却を読む' : '続けて別の移動を読む'}</button>
+      <button class="btn btn-primary" id="btn-again">${S.fromLoan ? '続けて別の返却を記録する' : '続けて別の移動を記録する'}</button>
       ${S.fromLoan ? '<a class="btn btn-outline" href="instrument-lending.html">貸出の一覧へ</a>' : ''}
     </div>`;
   byId('btn-again').addEventListener('click', reset);
@@ -554,14 +584,118 @@ async function startFromLoan(loanId) {
   await onCode(q.id);
 }
 
+// ── 一覧から選ぶ（QR を使わない） ──
+// 検索用: ひらがな→カタカナ、全角・半角をそろえる
+const norm = (t) => String(t ?? '').normalize('NFKC').toLowerCase().replace(/[\u3041-\u3096]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
+let pickLoading = null;
+function loadPickData() {
+  if (S.places && S.instruments) return Promise.resolve();
+  if (pickLoading) return pickLoading;
+  const p = (async () => {
+    // 場所は見えるものすべて（団員には貸出先が見えない。見えない場所にある備品＝貸出中として扱う）
+    const [pl, ins] = await Promise.all([
+      _sb.from('eq_places').select('id, kind, name, is_active').order('kind').order('name'),
+      _sb.from('instruments').select('id, name_ja, instrument_number, ownership_type, current_place_id, condition, location_lost')
+        .not('condition', 'in', '("disposed","returned")').order('instrument_number'),
+    ]);
+    if (pl.error || ins.error) throw (pl.error || ins.error);
+    S.places = pl.data ?? [];
+    S.instruments = ins.data ?? [];
+  })().finally(() => { if (pickLoading === p) pickLoading = null; });   // reset のあとの古い読み込みは、新しい読み込みを外さない
+  pickLoading = p;
+  return p;
+}
+function pickErr(e) { E.toast(`場所・備品の一覧を読み込めませんでした。画面を開き直してください（${E.errMsg(e)}）`, 'error'); }
+async function fillPlaceSelect() {
+  if (!S.places) {
+    try { await loadPickData(); } catch (e) {
+      pickErr(e);
+      // 読み込めなかったときは枠の文字を変え、プルダウンを閉じる（QR は使える）
+      byId('steps').querySelectorAll('[data-pick-place]').forEach((sel) => {
+        sel.disabled = true;
+        sel.closest('.eq-step').querySelector('.eq-step__val').textContent = '読み込めませんでした（QR は読めます）';
+      });
+      return;
+    }
+    renderSteps();   // 「読み込み中…」を「押して選ぶ」に
+    return;
+  }
+  byId('steps').querySelectorAll('[data-pick-place]').forEach((sel) => {
+    const which = sel.dataset.pickPlace;
+    const other = which === 'from' ? S.to?.place?.id : S.from?.place?.id;
+    const cur = which === 'from' ? S.from?.place?.id : null;
+    const groups = ['vehicle', 'storage', 'venue'].map((k) => {
+      const list = S.places.filter((p) => p.kind === k && p.is_active && p.id !== other);
+      return list.length ? `<optgroup label="${esc(E.PLACE_KIND[k] ?? k)}">${list.map((p) => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    if (!groups) {
+      sel.disabled = true;
+      sel.closest('.eq-step').querySelector('.eq-step__val').textContent = '選べる場所がありません';
+      sel.closest('.eq-step').title = '場所が未登録です。備品委員に伝えてください（QR は読めます）';
+      return;
+    }
+    sel.innerHTML = `<option value="">選んでください</option>${groups}`;
+  });
+}
+async function pickPlace(sel) {
+  const id = sel.value;
+  if (!id) return;
+  const p = S.places.find((x) => x.id === id);
+  const r = { kind: null, place: { id: p.id, kind: p.kind, name: p.name, is_active: p.is_active } };
+  flash('', '');
+  sel.disabled = true;
+  try {
+    if (sel.dataset.pickPlace === 'from') {
+      // 移動先を決める前なら選び直せる（記録はまだ始まっていない）
+      S.from = r; S.fromCode = ''; S.step = 'to';
+      flash('ok', `移動元: ${esc(placeName(r.place))}`);
+      renderSteps();
+    } else if (S.step === 'to') {
+      await startMove(r, null);
+    }
+  } catch (e) {
+    error(E.errMsg(e), { fromList: true });
+    sel.disabled = false; sel.value = '';
+  }
+}
+function renderPickItems() {
+  if (!S.instruments) { loadPickData().then(renderPickItems).catch(pickErr); return; }
+  const q = norm(byId('pick-q').value.trim());
+  const done = new Set(S.results.filter((x) => !x.cancelled).map((x) => x.instrument.id));
+  const fromId = S.from?.place?.id;
+  const pmap = new Map(S.places.map((p) => [p.id, p]));
+  const onLoan = (i) => i.current_place_id && (!pmap.has(i.current_place_id) || pmap.get(i.current_place_id).kind === 'loan');
+  const whereOf = (i) => (i.location_lost ? '所在不明' : !i.current_place_id ? '所在未設定' : onLoan(i) ? '貸出中' : pmap.get(i.current_place_id)?.name ?? '');
+  // 探していないときは移動元にあるはずの備品だけ。探すときは全部から（移動元のものを先に）
+  const all = S.instruments
+    .filter((i) => !done.has(i.id))
+    .filter((i) => (q ? norm(`${i.name_ja ?? ''} ${i.instrument_number ?? ''}`).includes(q) : i.current_place_id === fromId))
+    .sort((a, b) => (b.current_place_id === fromId) - (a.current_place_id === fromId));
+  const list = all.slice(0, 50);
+  byId('pick-list').innerHTML = (list.length ? list.map((i) => {
+    const loan = onLoan(i);
+    return `
+    <li>${E.typeDot(i.ownership_type)}
+      <div class="eq-results__main"><strong>${esc(i.name_ja)}</strong> <span class="eq-num">${esc(i.instrument_number)}</span>
+        ${q && i.current_place_id !== fromId ? `<span class="acct-sub">記録: ${esc(whereOf(i))}</span>` : ''}</div>
+      ${loan ? '<span class="acct-sub">貸出中（返却は誓約書で）</span>'
+        : `<button class="btn btn-primary" type="button" data-pick="${esc(i.id)}" style="min-height:40px;padding:0 var(--space-4);">記録</button>`}
+    </li>`;
+  }).join('')
+    : `<li class="acct-empty">${q ? '見つかりません' : '移動元にあるはずの備品はありません。所在が未設定・不明の備品や、ほかの場所の備品は、名前・番号で探してください'}</li>`)
+    + (all.length > list.length ? `<li class="acct-empty">ほかに ${all.length - list.length} 件あります。名前・番号で絞ってください</li>` : '');
+}
+
 // ── 最初から ──
 function reset() {
   scanner?.stop();
   Object.assign(S, {
     step: S.mode === 'move' ? 'from' : 'place', from: null, to: null, fromCode: '', toCode: '',
     session: null, fromLoan: null, toLoan: null, results: [], inv: { here: 0, elsewhere: 0, scanned: [] }, pendingMismatch: null,
-    noQr: false,
+    noQr: false, places: null, instruments: null,
   });
+  if (byId('pick-q')) byId('pick-q').value = '';
+  pickLoading = null;
   ['done-area', 'inv-report', 'result-area', 'loan-items'].forEach((id) => { byId(id).hidden = true; });
   flash('', '');
   renderSteps();
@@ -587,11 +721,28 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   byId('btn-finish').addEventListener('click', () => (S.mode === 'move' ? finishMove() : showInvReport()));
   byId('btn-restart').addEventListener('click', () => {
-    if (S.results.length && S.step !== 'done' && !confirm('読み取りをやり直します（記録済みの備品はそのまま残ります）。よろしいですか？')) return;
-    if (S.session && S.mode === 'move' && S.step !== 'done') _sb.rpc('eq_finish_session', { p_session: S.session });
+    if (S.results.length && S.step !== 'done' && !confirm('最初からやり直します（記録済みの備品はそのまま残ります）。よろしいですか？')) return;
+    // rpc は then を付けないと送られないので、結果は待たずに送る
+    if (S.session && S.mode === 'move' && S.step !== 'done') _sb.rpc('eq_finish_session', { p_session: S.session }).then(() => {}, () => {});
     reset();
   });
   byId('btn-rc-save').addEventListener('click', saveReturnCheck);
+  byId('steps').addEventListener('change', (ev) => { if (ev.target.matches('[data-pick-place]')) pickPlace(ev.target); });
+  byId('pick-q').addEventListener('input', renderPickItems);
+  byId('pick-list').addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-pick]');
+    if (!b) return;
+    flash('', '');
+    b.disabled = true;
+    try {
+      const ok = await readItem({ id: b.dataset.pick }, false);
+      if (ok) E.toast(`記録しました: ${ok.name}`, 'success');
+    } catch (e) {
+      error(E.errMsg(e), { fromList: true });
+    } finally {
+      renderPickItems();   // 記録できなかった（ずれ・重複・エラー）ときもボタンを戻す
+    }
+  });
   byId('btn-noqr').addEventListener('click', openNoQr);
   byId('noqr-list').addEventListener('click', async (ev) => {
     const row = ev.target.closest('[data-loan]');
@@ -619,7 +770,7 @@ document.addEventListener('DOMContentLoaded', () => {
     S.pendingMismatch = null;
     closeModal('modal-mismatch');
     if (!p) return;
-    try { await readItem(p.code, true); } catch (e) { error(E.errMsg(e)); return; }
+    try { await readItem(p.target, true); } catch (e) { error(E.errMsg(e)); return; }
     scanner?.resume();
   });
   byId('btn-mm-cancel').addEventListener('click', () => closeModal('modal-mismatch'));
@@ -629,6 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
       S.pendingMismatch = null;
     }
     if (S.step === 'items' && !byId('flash').querySelector('.eq-flash--ng')) scanner?.resume();
+    if (!byId('pick-items').hidden) renderPickItems();
   });
   window.addEventListener('pagehide', () => scanner?.stop());
 

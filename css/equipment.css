@@ -86,6 +86,13 @@
 .eq-step__val { font-size: var(--text-sm); font-weight: 700; color: var(--navy-800); overflow-wrap: anywhere; }
 .eq-step.is-current { border-color: var(--gold-500); background: #fffbef; }
 .eq-step.is-done { border-color: var(--success); }
+/* 移動元・移動先: 枠全体がボタン（透明なプルダウンを枠に重ねる。押すと選択肢が開く） */
+.eq-step--pick { position: relative; cursor: pointer; }
+.eq-step--pick .eq-step__val { color: var(--gold-700, #9a6b00); }
+.eq-step--pick:focus-within { box-shadow: 0 0 0 3px var(--gold-200); }
+@media (hover: hover) { .eq-step--pick:hover { box-shadow: 0 0 0 3px var(--gold-200); } }   /* スマホでは影が残らないように */
+@media (max-width: 640px) { .eq-step--pick { min-height: 56px; } }   /* 枠そのものが押す場所なので高さを確保 */
+.eq-step--pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 
 .eq-prompt { font-size: var(--text-lg); font-weight: 800; color: var(--navy-800); margin-bottom: var(--space-3); }
 .eq-camera { position: relative; background: #000; border-radius: var(--radius-lg); overflow: hidden; max-width: 520px; aspect-ratio: 4 / 3; }
@@ -138,6 +145,9 @@
   .eq-step__val { font-size: 12px; }
   .eq-detail { grid-template-columns: 1fr; }
   .eq-detail dt { margin-top: var(--space-2); }
+  /* カメラを横長にして高さを抑え、下の一覧が見えるようにする（読み取り枠は正方形に近く。2026-11-24） */
+  .eq-camera { aspect-ratio: 16 / 9; }
+  .eq-camera__frame { inset: 12% 28%; }
 }
 
 /* ── 印刷（ラベル・誓約書）: #eq-print-area だけを印刷する ── */

@@ -1,7 +1,7 @@
 /**
  * equipment.js — 備品管理（QR・v2.00）の共通モジュール
  *
- *   備品一覧・QR 読み取り・移動履歴・貸出（誓約書）・場所/QR 管理で共通に使う。
+ *   備品一覧・移動の記録・移動履歴・貸出（誓約書）・場所/QR 管理で共通に使う。
  *   読み込み順: supabase.js → config.js → common.js → equipment.js
  *   スタイル:   css/accounting.css（表・タブ）＋ css/equipment.css
  *
@@ -256,8 +256,8 @@ const Equipment = (() => {
   // ── 備品管理（サイドバーの1項目）の作業 ──
   //   備品管理のトップ（equipment.html）で選び、各画面の上の切り替えボタンでも移れる
   const WORKS = [
-    { id: 'eq-scan', href: 'eq-scan.html', perm: 'nav_eq_scan', label: 'QR 読み取り', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>`,
-      desc: '備品を運ぶ・しまうときに、移動元 → 移動先 → 備品の順に QR を読みます。備品委員は棚卸しもここで行います。' },
+    { id: 'eq-scan', href: 'eq-scan.html', perm: 'nav_eq_scan', label: '移動の記録', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>`,
+      desc: '備品を運ぶ・しまうときに、移動元 → 移動先 → 備品を記録します（QR を読むか、一覧から選べます）。備品委員は棚卸しもここで行います。' },
     { id: 'eq-history', href: 'eq-history.html', perm: 'nav_eq_history', label: '移動履歴', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
       desc: '読み取りの記録を見ます（団員は自分の分、備品委員は全員の分）。読み間違いの取り消しもできます。' },
     { id: 'instrument-lending', href: 'instrument-lending.html', perm: 'nav_instrument_lending', label: '貸出（誓約書）', icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>`,
