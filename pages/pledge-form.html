@@ -66,8 +66,8 @@
     <form class="card" id="form" autocomplete="on" novalidate><div class="card__body">
       <p class="form-hint" style="margin-bottom:var(--space-3);">すべての項目が必須です。</p>
       <div class="form-group"><label class="form-label" for="f-org">団体名 <span class="required">*</span></label>
-        <input class="form-control" id="f-org" maxlength="80" autocomplete="organization" placeholder="個人で借りる場合は「個人」と入力してください"></div>
-      <div class="form-group"><label class="form-label" for="f-name">責任者名 <span class="required">*</span></label>
+        <input class="form-control" id="f-org" maxlength="80" autocomplete="organization" placeholder="学校名・団体名など。個人で借りる場合は「個人」"></div>
+      <div class="form-group"><label class="form-label" for="f-name"><span id="f-name-label">責任者名</span> <span class="required">*</span></label>
         <input class="form-control" id="f-name" maxlength="60" autocomplete="name"></div>
       <div class="form-group"><label class="form-label" for="f-email">メールアドレス <span class="required">*</span></label>
         <input class="form-control" id="f-email" type="email" maxlength="254" autocomplete="email" inputmode="email"></div>
@@ -76,14 +76,27 @@
       <div class="form-group"><label class="form-label" for="f-address">住所 <span class="required">*</span></label>
         <input class="form-control" id="f-address" maxlength="200" autocomplete="street-address"></div>
 
+      <!-- 未成年への貸出のときだけ（誓約書 第11条・第12条）。出すかどうかは団の担当者が決めている -->
+      <div id="guardian-area" hidden>
+        <p class="detail-section-label" style="margin-top:var(--space-4);">保護者の方の連絡先</p>
+        <p class="form-hint" style="margin-bottom:var(--space-3);">未成年の方への貸出のため、保護者の方の同意を得たうえで、保護者の方の連絡先も入力してください（第11条・第12条）。</p>
+        <div class="form-group"><label class="form-label" for="f-g-name">保護者の氏名 <span class="required">*</span></label>
+          <input class="form-control" id="f-g-name" maxlength="60"></div>
+        <div class="form-group"><label class="form-label" for="f-g-phone">保護者の電話番号 <span class="required">*</span></label>
+          <input class="form-control" id="f-g-phone" type="tel" maxlength="30" inputmode="tel" placeholder="例: 090-1234-5678"></div>
+        <div class="form-group"><label class="form-label" for="f-g-email">保護者のメールアドレス <span class="required">*</span></label>
+          <input class="form-control" id="f-g-email" type="email" maxlength="254" inputmode="email"></div>
+        <label class="eq-check"><input type="checkbox" id="f-agree-guardian"> 第11条（保護者の同意）: 保護者の方の同意を得ています</label>
+      </div>
+
       <div class="pf-agree">
-        <label class="eq-check"><input type="checkbox" id="f-agree-repair"> 第5条（破損・故障・紛失・盗難）に同意します</label>
-        <p class="form-hint">借用期間中のトラブルへの対処は原則として借用者が行い、修理費用・同等品の購入費用などはすべて借用者が負担します。破損時の修理は借用者または団が行います。</p>
-        <label class="eq-check"><input type="checkbox" id="f-agree-maint"> 第6条（返却前のメンテナンスと証明）に同意します</label>
-        <p class="form-hint">返却の前に、借用した備品のメンテナンス（清掃・調整など）を楽器店で行い、そのことを証明する領収書等を返却時に提示します。</p>
+        <label class="eq-check"><input type="checkbox" id="f-agree-repair"> 第6条（破損・故障・紛失・盗難）に同意します</label>
+        <p class="form-hint">壊した・なくした・盗まれたときは、すぐ団に連絡し、同じ物を用意するか、修理などにかかったお金を払います（なくした・盗まれたときは警察にも届けます）。ふつうに使っていて傷んだとき、古くなったとき、災害など避けられないときは払わなくてかまいません。修理をどちらが行うかは団と相談して決めます。</p>
+        <label class="eq-check"><input type="checkbox" id="f-agree-maint"> 第7条（返却前のメンテナンスと証明）に同意します</label>
+        <p class="form-hint" id="maint-hint">返却の前に、借用した備品のメンテナンス（清掃・調整など）を楽器店で行い、そのことを証明する領収書等（楽器名と実施内容が書かれたもの）を返却時に提示します。</p>
         <label class="eq-check"><input type="checkbox" id="f-agree"> 上の誓約の内容すべてを読み、同意します</label>
       </div>
-      <p class="form-hint">入力した内容は、備品の貸出管理・返却に関する連絡・貸出中のトラブル対応のためだけに使い、返却から1年後に削除します（第9条）。</p>
+      <p class="form-hint">入力した内容は、借用者の特定・団との連絡・未返却時の督促・貸出中のトラブル対応のためだけに使い、団の幹部と備品委員だけが見られます（団体名と責任者名だけは、備品の保管先として団員も見られます）。返却から1年後に削除します（第12条）。</p>
       <button class="btn btn-primary btn-lg w-full" type="submit" id="btn-submit" style="margin-top:var(--space-3);">同意して提出する</button>
     </div></form>
   </div>
@@ -94,6 +107,8 @@
     <div class="pf-noprint" style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4);">
       <button class="btn btn-primary" id="btn-print">印刷する／PDF に保存</button>
     </div>
+    <!-- 延長（継続）したとき: どの期の誓約書を見る・印刷するか（前の期の誓約書もそのまま残る） -->
+    <div class="pf-noprint pf-periods" id="periods" hidden></div>
     <div class="pf-doc" id="doc"></div>
   </div>
 </div>
@@ -119,6 +134,7 @@ const fmtDateTime = (v) => {
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 let token = '';
+let isMinor = false;
 
 function showError(msg) {
   byId('loading').hidden = true;
@@ -143,7 +159,14 @@ function showInput(d) {
   byId('v-reason').textContent = d.reason;
   byId('v-dates').textContent = d.due_date
     ? `${fmtDate(d.start_date)} ～ ${fmtDate(d.due_date)}`
-    : `${fmtDate(d.start_date)} ～（返却期限なし。返却の前に、誓約書 第7条のメールアドレスへ連絡してください）`;
+    : `${fmtDate(d.start_date)} ～（返却期限は決まっていません。団の担当者に確認してください）`;
+  // 未成年への貸出: 保護者の欄を出す／団員への貸出: 楽器店での証明は不要（第7条ただし書き）
+  isMinor = !!d.is_minor;
+  byId('guardian-area').hidden = !isMinor;
+  byId('f-name-label').textContent = isMinor ? '責任者名（借りる本人のお名前）' : '責任者名';
+  byId('maint-hint').textContent = d.is_member
+    ? '返却の前に、借用した備品のメンテナンス（清掃・調整など）を行います。団員の方は、楽器店で行うことと証明（領収書等）の提示は不要です。'
+    : '返却の前に、借用した備品のメンテナンス（清掃・調整など）を楽器店で行い、そのことを証明する領収書等（楽器名と実施内容が書かれたもの）を返却時に提示します。';
   byId('v-exp').textContent = `${fmtDateTime(d.expires_at)} まで`;
   byId('v-items').innerHTML = d.items.map((i) => `<li>${esc(i.name)}（${esc(i.number)}）${i.maker || i.product ? ` ${esc([i.maker, i.product].filter(Boolean).join(' '))}` : ''}</li>`).join('');
   byId('v-terms').textContent = d.terms_body;
@@ -155,23 +178,40 @@ function showView(d) {
     submitted: d.approved_at
       ? '誓約書を承認しました。備品をお渡しするときに、団の担当者と一緒に備品の状態（傷・へこみ・付属品）を確認します。'
       : '誓約書を受け付けました。団の担当者が内容を確認して承認すると、備品をお渡しします。',
-    active: '貸出中です。返却の際は、この誓約書の印刷データまたはスクリーンショットと、メンテナンスの証明（領収書など）をご用意ください。',
+    active: d.is_member
+      ? '貸出中です。返却の際は、この誓約書の印刷データまたはスクリーンショットをご用意ください。'
+      : '貸出中です。返却の際は、この誓約書の印刷データまたはスクリーンショットと、メンテナンスの証明（領収書など）をご用意ください。',
     returned: '返却済みです。ありがとうございました。',
   }[d.status] ?? '';
   byId('view-status').innerHTML = `
     <div class="alert alert-info"><div>${esc(msg)}</div></div>
     <p class="form-hint" style="margin-top:var(--space-2);">このページのアドレス（URL）で、返却から30日後まで誓約書を見られます。ブックマークするか、印刷・PDF に保存しておいてください。<br>このアドレスを知っている人は誰でも、入力した内容を見られます。ほかの人に送らないでください。</p>`;
+  const ps = d.periods ?? [];
+  const pbox = byId('periods');
+  pbox.hidden = ps.length < 2;
+  pbox.innerHTML = ps.length < 2 ? '' : `<p class="form-hint" style="margin-bottom:var(--space-2);">延長（継続）しています。今は第${ps.length}期です。前の期の誓約書も見る・印刷することができます。</p>
+    ${ps.map((p) => `<button class="btn btn-sm ${p.no === ps.length ? 'btn-primary' : 'btn-outline'}" type="button" data-period="${p.no}">第${p.no}期（${esc(fmtDate(p.start))}～${esc(fmtDate(p.due))}）</button>`).join(' ')}`;
+  pbox.onclick = (e) => {
+    const b = e.target.closest('[data-period]'); if (!b) return;
+    pbox.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('btn-primary', x === b));
+    pbox.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('btn-outline', x !== b));
+    drawDoc(d, Number(b.dataset.period));
+  };
+  drawDoc(d, ps.length || 1);
+  byId('form-area').hidden = true;
+  byId('view-area').hidden = false;
+  window.scrollTo(0, 0);
+}
+function drawDoc(d, period) {
   const doc = byId('doc');
   doc.innerHTML = PledgeDoc.html({
     title: d.terms_title, body: d.terms_body, version: d.terms_version, loan_no: d.loan_no,
     reason: d.reason, start_date: d.start_date, due_date: d.due_date, status: d.status,
-    items: d.items, signer: d.signer, agree_repair: d.agree_repair, agree_maintenance: d.agree_maintenance,
+    items: d.items, signer: d.signer, is_minor: d.is_minor, is_member: d.is_member, guardian: d.guardian, periods: d.periods, period, agree_guardian: d.agree_guardian,
+    agree_repair: d.agree_repair, agree_maintenance: d.agree_maintenance,
     agreed_at: d.agreed_at, approved_at: d.approved_at, qr_id: d.qr_id,
   });
   PledgeDoc.drawQr(doc, 140);
-  byId('form-area').hidden = true;
-  byId('view-area').hidden = false;
-  window.scrollTo(0, 0);
 }
 
 async function submit(ev) {
@@ -179,9 +219,21 @@ async function submit(ev) {
   const v = (id) => byId(id).value.trim();
   const missing = [['f-org', '団体名'], ['f-name', '責任者名'], ['f-email', 'メールアドレス'], ['f-phone', '電話番号'], ['f-address', '住所']]
     .filter(([id]) => !v(id)).map(([, l]) => l);
+  // 開いている間に団の担当者が「未成年」の印を付けたときに備えて、印を読み直す
+  const fresh = await _sb.rpc('eq_loan_form_get', { p_token: token });
+  if (!fresh.error && fresh.data?.mode !== 'input') { await load(); return; }   // 別の端末で提出済みなど
+  if (!fresh.error && !!fresh.data?.is_minor !== isMinor) {
+    showInput(fresh.data);
+    if (isMinor) { alert('未成年の方への貸出のため、保護者の方の連絡先も入力してください（第11条・第12条）'); byId('f-g-name').focus(); return; }
+  }
+  if (isMinor) {
+    [['f-g-name', '保護者の氏名'], ['f-g-phone', '保護者の電話番号'], ['f-g-email', '保護者のメールアドレス']]
+      .filter(([id]) => !v(id)).forEach(([, l]) => missing.push(l));
+  }
   if (missing.length) { alert(`${missing.join('・')}を入力してください`); return; }
+  if (isMinor && !byId('f-agree-guardian').checked) { alert('保護者の方の同意を得たうえで、「保護者の方の同意を得ています」にチェックを入れてください（第11条）'); return; }
   if (!byId('f-agree-repair').checked || !byId('f-agree-maint').checked || !byId('f-agree').checked) {
-    alert('第5条・第6条・誓約の内容すべての3つに同意（チェック）してください');
+    alert('同意の3つのチェックをすべて入れてください');
     return;
   }
   const btn = byId('btn-submit');
@@ -189,6 +241,8 @@ async function submit(ev) {
   const { error } = await _sb.rpc('eq_loan_form_submit', {
     p_token: token, p_org: v('f-org'), p_name: v('f-name'), p_email: v('f-email'), p_phone: v('f-phone'),
     p_address: v('f-address'), p_agree_repair: true, p_agree_maintenance: true, p_agree: true,
+    p_guardian_name: isMinor ? v('f-g-name') : null, p_guardian_phone: isMinor ? v('f-g-phone') : null,
+    p_guardian_email: isMinor ? v('f-g-email') : null, p_agree_guardian: isMinor ? byId('f-agree-guardian').checked : null,
   });
   btn.disabled = false;
   if (error) { alert(errMsg(error)); return; }

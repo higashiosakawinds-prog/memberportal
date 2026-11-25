@@ -198,22 +198,27 @@
 .eq-doc table { width: 100%; border-collapse: collapse; margin: 3mm 0; }
 .eq-doc th, .eq-doc td { border: 0.3mm solid #444; padding: 1.5mm 2.5mm; text-align: left; vertical-align: top; font-size: 10pt; }
 .eq-doc th { background: #f0f0f0; width: 28%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.eq-doc__terms { white-space: pre-wrap; margin: 4mm 0; }
+.eq-doc__terms { margin: 4mm 0; }
+.eq-doc__terms > b, .eq-doc__terms > span { display: block; }
+.eq-doc__terms > b { margin-top: 1.2mm; }
+.eq-doc__terms > b:first-of-type { margin-top: 1.5mm; }
 .eq-doc__qr { display: flex; gap: 5mm; align-items: center; margin-top: 6mm; border: 0.3mm solid #444; padding: 3mm; }
 .eq-doc__qr img, .eq-doc__qr canvas { width: 30mm !important; height: 30mm !important; }
 .eq-doc__sign { margin-top: 6mm; display: flex; justify-content: space-between; gap: 6mm; }
 .eq-doc__grid th { width: auto; white-space: nowrap; }
+.eq-doc__grid td { overflow-wrap: anywhere; }   /* 長いメールアドレスで横にはみ出さない */
 
 /* 印刷のときは A4 1枚に収まるよう、文字を小さくし文面を2段組にする */
 @media print {
-  .eq-doc { font-size: 8.4pt; line-height: 1.5; }
-  .eq-doc h1 { font-size: 13pt; margin: 0 0 1.5mm; }
-  .eq-doc__head { margin: 0 0 1.5mm; font-size: 8pt; }
-  .eq-doc__terms { column-count: 2; column-gap: 5mm; margin: 1.5mm 0 2mm; font-size: 8pt; line-height: 1.5; }
-  .eq-doc table { margin: 1.5mm 0; }
-  .eq-doc th, .eq-doc td { padding: 1mm 1.8mm; font-size: 8.4pt; line-height: 1.4; }
-  .eq-doc__qr { margin-top: 2mm; padding: 2mm; gap: 3mm; font-size: 8.4pt; break-inside: avoid; }
-  .eq-doc__qr img, .eq-doc__qr canvas { width: 25mm !important; height: 25mm !important; }
+  .eq-doc { font-size: 7.8pt; line-height: 1.4; }
+  .eq-doc h1 { font-size: 12pt; margin: 0 0 1mm; }
+  .eq-doc__head { margin: 0 0 1mm; font-size: 7.5pt; }
+  .eq-doc__terms { column-count: 2; column-gap: 4mm; margin: 1mm 0 1.5mm; font-size: 7.2pt; line-height: 1.38; }
+  .eq-doc__terms > b { margin-top: 0.8mm; break-after: avoid; }
+  .eq-doc table { margin: 1mm 0; }
+  .eq-doc th, .eq-doc td { padding: 0.7mm 1.5mm; font-size: 7.6pt; line-height: 1.32; }
+  .eq-doc__qr { margin-top: 1.5mm; padding: 1.5mm; gap: 3mm; font-size: 7.6pt; line-height: 1.35; break-inside: avoid; }
+  .eq-doc__qr img, .eq-doc__qr canvas { width: 22mm !important; height: 22mm !important; }
   .eq-doc__foot { margin-top: 1mm !important; font-size: 7pt !important; }
 }
 
