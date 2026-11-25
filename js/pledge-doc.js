@@ -9,7 +9,7 @@
  *   PledgeDoc.html(d) → HTML 文字列。描いたあとに PledgeDoc.drawQr(root) で返却用の QR を描く
  *     d = { title, body, version, loan_no, borrower_name, reason, start_date, due_date, status,
  *           items: [{ name, number }], signer: { org, name, email, phone, address },
- *           is_minor, is_member, guardian: { name, phone, email }, due_changes: [{ from, to, at }],
+ *           is_minor, is_member, guardian: { name, phone, email }, agree_guardian, due_changes: [{ from, to, at }],
  *           agree_repair, agree_maintenance, agreed_at, approved_at, qr_id }
  */
 const PledgeDoc = (() => {
@@ -53,6 +53,7 @@ const PledgeDoc = (() => {
         <tr><th>同意</th><td colspan="3">
           ${check(d.agree_repair)} 第6条（破損・故障・紛失・盗難の対処と費用の負担、修理）に同意します
           ${check(d.agree_maintenance)} 第7条（返却前のメンテナンスと証明）に同意します${d.is_member ? '（団員のため楽器店での証明は不要）' : ''}
+          ${d.is_minor ? `${check(d.agree_guardian)} 第11条（保護者の同意を得ていること）に同意します` : ''}
           ${check(!!d.agreed_at)} 上記の誓約の内容すべてに同意します
         </td></tr>
         <tr><th>同意した日時</th><td>${esc(dateTime(d.agreed_at))}</td><th>団の承認</th><td>${d.approved_at ? esc(dateTime(d.approved_at)) : '（承認前）'}</td></tr>

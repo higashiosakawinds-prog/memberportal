@@ -180,7 +180,7 @@ async function load() {
     // 合言葉のハッシュ列は誰にも読めないので、列を指定する
     _sb.from('eq_loans').select(`id, loan_no, place_id, borrower_name, reason, start_date, due_date, terms_version, status,
       form_expires_at, form_submitted_at, signer_org, signer_name, signer_email, signer_phone, signer_address,
-      is_minor, is_member, guardian_name, guardian_phone, guardian_email,
+      is_minor, is_member, guardian_name, guardian_phone, guardian_email, agree_guardian,
       agree_repair, agree_maintenance, agreed_at, approved_at, reject_note, due_changes,
       handover_state_checked, handover_parts_checked, handover_note, handed_over_at,
       return_maintenance, return_proof, return_note, return_checked_at, returned_at, cancelled_at, cancel_reason, purged_at, created_at`)
@@ -702,6 +702,7 @@ function docData(l) {
     signer: { org: l.signer_org, name: l.signer_name, email: l.signer_email, phone: l.signer_phone, address: l.signer_address },
     is_minor: l.is_minor, is_member: l.is_member,
     guardian: l.is_minor ? { name: l.guardian_name, phone: l.guardian_phone, email: l.guardian_email } : null,
+    agree_guardian: l.agree_guardian,
     due_changes: (l.due_changes ?? []).map((c) => ({ from: c.from, to: c.to, at: c.at })),
     agree_repair: l.agree_repair, agree_maintenance: l.agree_maintenance, agreed_at: l.agreed_at,
     approved_at: l.approved_at, qr_id: S.qrs.get(l.place_id)?.id,

@@ -86,6 +86,7 @@
           <input class="form-control" id="f-g-phone" type="tel" maxlength="30" inputmode="tel" placeholder="例: 090-1234-5678"></div>
         <div class="form-group"><label class="form-label" for="f-g-email">保護者のメールアドレス <span class="required">*</span></label>
           <input class="form-control" id="f-g-email" type="email" maxlength="254" inputmode="email"></div>
+        <label class="eq-check"><input type="checkbox" id="f-agree-guardian"> 第11条（保護者の同意）: 保護者の方の同意を得ています</label>
       </div>
 
       <div class="pf-agree">
@@ -187,7 +188,7 @@ function showView(d) {
   doc.innerHTML = PledgeDoc.html({
     title: d.terms_title, body: d.terms_body, version: d.terms_version, loan_no: d.loan_no,
     reason: d.reason, start_date: d.start_date, due_date: d.due_date, status: d.status,
-    items: d.items, signer: d.signer, is_minor: d.is_minor, is_member: d.is_member, guardian: d.guardian, due_changes: d.due_changes,
+    items: d.items, signer: d.signer, is_minor: d.is_minor, is_member: d.is_member, guardian: d.guardian, due_changes: d.due_changes, agree_guardian: d.agree_guardian,
     agree_repair: d.agree_repair, agree_maintenance: d.agree_maintenance,
     agreed_at: d.agreed_at, approved_at: d.approved_at, qr_id: d.qr_id,
   });
@@ -214,6 +215,7 @@ async function submit(ev) {
       .filter(([id]) => !v(id)).forEach(([, l]) => missing.push(l));
   }
   if (missing.length) { alert(`${missing.join('・')}を入力してください`); return; }
+  if (isMinor && !byId('f-agree-guardian').checked) { alert('保護者の方の同意を得たうえで、「保護者の方の同意を得ています」にチェックを入れてください（第11条）'); return; }
   if (!byId('f-agree-repair').checked || !byId('f-agree-maint').checked || !byId('f-agree').checked) {
     alert('同意の3つのチェックをすべて入れてください');
     return;
@@ -224,7 +226,7 @@ async function submit(ev) {
     p_token: token, p_org: v('f-org'), p_name: v('f-name'), p_email: v('f-email'), p_phone: v('f-phone'),
     p_address: v('f-address'), p_agree_repair: true, p_agree_maintenance: true, p_agree: true,
     p_guardian_name: isMinor ? v('f-g-name') : null, p_guardian_phone: isMinor ? v('f-g-phone') : null,
-    p_guardian_email: isMinor ? v('f-g-email') : null,
+    p_guardian_email: isMinor ? v('f-g-email') : null, p_agree_guardian: isMinor ? byId('f-agree-guardian').checked : null,
   });
   btn.disabled = false;
   if (error) { alert(errMsg(error)); return; }
