@@ -203,6 +203,7 @@
 .eq-doc__qr img, .eq-doc__qr canvas { width: 30mm !important; height: 30mm !important; }
 .eq-doc__sign { margin-top: 6mm; display: flex; justify-content: space-between; gap: 6mm; }
 .eq-doc__grid th { width: auto; white-space: nowrap; }
+.eq-doc__grid td { overflow-wrap: anywhere; }   /* 長いメールアドレスで横にはみ出さない */
 
 /* 印刷のときは A4 1枚に収まるよう、文字を小さくし文面を2段組にする */
 @media print {

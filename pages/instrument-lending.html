@@ -54,7 +54,10 @@
           <textarea class="form-control" id="n-reason" rows="2" maxlength="500" placeholder="例: 12月の演奏会で使用／自宅で練習するため"></textarea></div>
         <div class="form-group"><label class="form-label" for="n-due">返却期限 <span class="required">*</span></label>
           <input type="date" class="form-control" id="n-due" style="max-width:220px;">
-          <label class="eq-check"><input type="checkbox" id="n-nodue"> 期限を決めない（返すときに借りる人からメールで連絡してもらう）</label></div>
+          <p class="form-hint">貸出期間は、貸出日を含めて1年以内です（誓約書 第2条）。延長するときは、貸出中に「返却期限を変える」から延ばします。</p></div>
+        <div class="form-group"><span class="form-label">借りる人について</span>
+          <label class="eq-check"><input type="checkbox" id="n-minor"> 未成年への貸出（借りる人に保護者の氏名・電話番号・メールアドレスも入力してもらいます。第11条・第12条）</label>
+          <label class="eq-check"><input type="checkbox" id="n-member"> 団員への貸出（返却のときに楽器店でのメンテナンスの証明は求めません。第7条）</label></div>
         <div class="form-group"><label class="form-label">貸し出す備品 <span class="required">*</span></label>
           <div class="ln-row">
             <input type="search" class="form-control" id="n-search" placeholder="名前・番号で絞り込み">
@@ -119,7 +122,10 @@
     <div class="modal__body">
       <div class="form-group"><label class="form-label" for="ed-reason">理由</label><textarea class="form-control" id="ed-reason" rows="2" maxlength="500"></textarea></div>
       <div class="form-group"><label class="form-label" for="ed-due">返却期限</label><input type="date" class="form-control" id="ed-due">
-        <label class="eq-check"><input type="checkbox" id="ed-nodue"> 期限を決めない</label></div>
+        <p class="form-hint">今日から1年以内で選べます（誓約書 第2条）。</p></div>
+      <div class="form-group" id="ed-flags"><span class="form-label">借りる人について</span>
+        <label class="eq-check"><input type="checkbox" id="ed-minor"> 未成年への貸出</label>
+        <label class="eq-check"><input type="checkbox" id="ed-member"> 団員への貸出</label></div>
       <p class="form-hint" id="ed-hint"></p>
     </div>
     <div class="modal__footer">
@@ -144,7 +150,7 @@
 //    工程（stage）は DB の状態から決める
 //      input    = waiting                         … 借りる人の入力待ち（入力用 QR を出している間は5秒ごとに提出を確かめる）
 //      review   = submitted かつ 承認前           … 誓約書の確認・承認／差し戻し
-//      handover = submitted かつ approved_at あり … 引き渡し（第4条の状態確認＋渡す備品の QR をすべて読む）→ 所在が貸出先へ
+//      handover = submitted かつ approved_at あり … 引き渡し（第5条の状態確認＋渡す備品の QR をすべて読む）→ 所在が貸出先へ
 //      lent     = active                          … 貸出中。返却は「移動の記録」で誓約書の QR を読む（なくしたときは貸出から選ぶ）
 //      returned / cancelled
 //    入力用リンク: pledge-form.html#t=<合言葉>（# 以降はサーバーに送られない）
@@ -174,6 +180,7 @@ async function load() {
     // 合言葉のハッシュ列は誰にも読めないので、列を指定する
     _sb.from('eq_loans').select(`id, loan_no, place_id, borrower_name, reason, start_date, due_date, terms_version, status,
       form_expires_at, form_submitted_at, signer_org, signer_name, signer_email, signer_phone, signer_address,
+      is_minor, is_member, guardian_name, guardian_phone, guardian_email,
       agree_repair, agree_maintenance, agreed_at, approved_at, reject_note, due_changes,
       handover_state_checked, handover_parts_checked, handover_note, handed_over_at,
       return_maintenance, return_proof, return_note, return_checked_at, returned_at, cancelled_at, cancel_reason, purged_at, created_at`)
@@ -221,7 +228,7 @@ function dueChip(l) {
   const n = daysLeft(l);
   if (n === null) {
     const since = l.start_date ? dayNum(E.todayStr()) - dayNum(l.start_date) + 1 : null;
-    return `<span class="ln-chip ln-chip--plain">期限なし${since ? `・${since}日目` : ''}</span>`;
+    return `<span class="ln-chip ln-chip--warn">期限未設定${since ? `・${since}日目` : ''}</span>`;
   }
   if (n < 0) return `<span class="ln-chip ln-chip--warn">期限切れ ${-n}日</span>`;
   if (n === 0) return '<span class="ln-chip ln-chip--warn">今日が期限</span>';
@@ -257,6 +264,19 @@ function primaryAction(l) {
 function progressBar(l) {
   const n = STAGE_STEP[stageOf(l)];
   return `<div class="ln-bar" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+}
+
+// 返却期限の範囲（誓約書 第2条: 貸出日を含めて1年以内＝今日から1年後の前日まで。DB でも同じ確認をする）
+function dueMax() {
+  // DB（date + interval '1 year' - 1日）と同じ: 2/29 の1年後は 2/28 にそろえてから1日戻す
+  const t = new Date();
+  const d = (t.getMonth() === 1 && t.getDate() === 29) ? new Date(t.getFullYear() + 1, 1, 28) : new Date(t.getFullYear() + 1, t.getMonth(), t.getDate());
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function setDueRange(input, allowPast = false) {
+  input.max = dueMax();
+  if (allowPast) input.removeAttribute('min'); else input.min = E.todayStr();
 }
 
 // ── 一覧 ──
@@ -351,8 +371,9 @@ function renderPick(extra) {
 function countPick() { byId('n-count').textContent = `${picked().size} 件を選択中`; }
 function openNew() {
   ['n-borrower', 'n-reason', 'n-due', 'n-search'].forEach((id) => { byId(id).value = ''; });
-  byId('n-nodue').checked = false;
-  byId('n-due').disabled = false;
+  byId('n-minor').checked = false;
+  byId('n-member').checked = false;
+  setDueRange(byId('n-due'));
   byId('n-items').innerHTML = '';
   renderPick();
 }
@@ -372,18 +393,18 @@ async function addByScan(code) {
 }
 async function saveNew() {
   const items = [...picked()];
-  const noDue = byId('n-nodue').checked;
   const due = byId('n-due').value;
   if (!byId('n-borrower').value.trim()) { E.toast('借りる人を入力してください', 'error'); return; }
   if (!byId('n-reason').value.trim()) { E.toast('理由を入力してください', 'error'); return; }
-  if (!noDue && !due) { E.toast('返却期限を選ぶか、「期限を決めない」にチェックしてください', 'error'); return; }
+  if (!due) { E.toast('返却期限を選んでください（貸出期間は1年以内です）', 'error'); return; }
+  if (due > dueMax()) { E.toast(`貸出期間は1年以内です（返却期限は ${E.fmtDate(dueMax())} まで）`, 'error'); return; }
   if (!items.length) { E.toast('貸し出す備品を選んでください', 'error'); return; }
   const btn = byId('btn-n-save');
   btn.disabled = true;
   try {
     const { data, error } = await _sb.rpc('eq_create_loan', {
       p_borrower: byId('n-borrower').value, p_reason: byId('n-reason').value,
-      p_due: noDue ? null : due, p_items: items,
+      p_due: due, p_items: items, p_minor: byId('n-minor').checked, p_member: byId('n-member').checked,
     });
     if (error) throw error;
     await load();
@@ -452,10 +473,12 @@ function renderSummary(l) {
     <dt>理由</dt><dd>${esc(l.reason)}</dd>
     <dt>備品</dt><dd>${lines || '—'}</dd>
     <dt>返却期限</dt><dd>${esc(fmtDue(l.due_date))}${changes.length ? `<span class="acct-sub">変更 ${changes.length} 回（当初 ${esc(fmtDue(changes[0].from))}）</span>` : ''}</dd>
+    <dt>借りる人</dt><dd>${esc(l.is_minor ? '未成年（保護者の情報が必要）' : '未成年ではない')}・${esc(l.is_member ? '団員（楽器店での証明は不要）' : '団員ではない')}${['input'].includes(stageOf(l)) ? '' : '<span class="acct-sub">印を直すときは、差し戻して入力し直してもらいます</span>'}</dd>
     ${l.signer_name ? `<dt>誓約</dt><dd>${esc(l.signer_org ?? '')} ${esc(l.signer_name)}<span class="acct-sub">${esc(E.fmtDateTime(l.agreed_at))} に同意</span></dd>` : ''}
+    ${l.guardian_name ? `<dt>保護者</dt><dd>${esc(l.guardian_name)}<span class="acct-sub">${esc(l.guardian_phone ?? '')}・${esc(l.guardian_email ?? '')}</span></dd>` : ''}
     ${l.approved_at ? `<dt>承認</dt><dd>${esc(E.fmtDateTime(l.approved_at))}</dd>` : ''}
     ${l.handed_over_at ? `<dt>引き渡し</dt><dd>${esc(E.fmtDateTime(l.handed_over_at))}（状態・付属品を確認済み）${l.handover_note ? `<span class="acct-sub">メモ: ${esc(l.handover_note)}</span>` : ''}</dd>` : ''}
-    ${l.return_checked_at ? `<dt>返却のチェック</dt><dd>メンテナンス ${l.return_maintenance ? 'あり' : 'なし'}・証明 ${l.return_proof ? '確認' : 'なし'}${l.return_note ? `<span class="acct-sub">メモ: ${esc(l.return_note)}</span>` : ''}</dd>` : ''}
+    ${l.return_checked_at ? `<dt>返却のチェック</dt><dd>メンテナンス ${l.return_maintenance ? 'あり' : 'なし'}・証明 ${l.is_member ? '不要（団員）' : (l.return_proof ? '確認' : 'なし')}${l.return_note ? `<span class="acct-sub">メモ: ${esc(l.return_note)}</span>` : ''}</dd>` : ''}
     ${l.purged_at ? '<dt>個人情報</dt><dd>削除済み</dd>' : ''}`;
 }
 
@@ -558,14 +581,14 @@ async function reject(l) {
   show();
 }
 
-// 4. 引き渡し（第4条の状態確認＋渡す備品の QR をすべて読む）
+// 4. 引き渡し（第5条の状態確認＋渡す備品の QR をすべて読む）
 function stageHandover(l, box) {
   if (S.handover.loanId !== l.id) S.handover = { loanId: l.id, codes: new Map() };
   const n = daysLeft(l);
   box.innerHTML = `<div class="card ln-panel"><div class="card__body">
     <p class="ln-lead">借りる人と一緒に備品を確認して、引き渡します</p>
     ${n !== null && n < 0 ? `<div class="alert alert-warning" style="margin-bottom:var(--space-3);"><div>返却期限（${esc(E.fmtDate(l.due_date))}）を過ぎています。引き渡したあと、「…」の「返却期限を変える」で期限を直せます。</div></div>` : ''}
-    <p class="detail-section-label">① 状態の確認（誓約書 第4条）</p>
+    <p class="detail-section-label">① 状態の確認（誓約書 第5条）</p>
     <label class="eq-check"><input type="checkbox" id="ho-state"> 傷・へこみなどの状態を、借りる人と一緒に確認した</label>
     <label class="eq-check"><input type="checkbox" id="ho-parts"> 付属品（ケース・マウスピース・ストラップなど）を、借りる人と一緒に確認した</label>
     <div class="form-group"><label class="form-label" for="ho-note">メモ（もとからある傷・付いていない付属品など）</label>
@@ -636,7 +659,7 @@ function stageLent(l, box) {
   const just = S.justHanded === l.id;
   S.justHanded = null;
   const n = daysLeft(l);
-  const dueLine = n === null ? '返却期限は決めていません（返すときに借りる人からメールで連絡があります）'
+  const dueLine = n === null ? '返却期限が入っていません。「…」の「返却期限を変える」で、今日から1年以内の期限を入れてください'
     : (n < 0 ? `返却期限（${E.fmtDate(l.due_date)}）を ${-n} 日過ぎています。借りる人に連絡してください`
       : `返却期限は ${E.fmtDate(l.due_date)}（あと ${n} 日）です`);
   box.innerHTML = `
@@ -677,6 +700,9 @@ function docData(l) {
     start_date: l.start_date, due_date: l.due_date, status: l.status,
     items: l.lines.map((x) => ({ name: x.item?.name_ja ?? '', number: x.item?.instrument_number ?? '' })),
     signer: { org: l.signer_org, name: l.signer_name, email: l.signer_email, phone: l.signer_phone, address: l.signer_address },
+    is_minor: l.is_minor, is_member: l.is_member,
+    guardian: l.is_minor ? { name: l.guardian_name, phone: l.guardian_phone, email: l.guardian_email } : null,
+    due_changes: (l.due_changes ?? []).map((c) => ({ from: c.from, to: c.to, at: c.at })),
     agree_repair: l.agree_repair, agree_maintenance: l.agree_maintenance, agreed_at: l.agreed_at,
     approved_at: l.approved_at, qr_id: S.qrs.get(l.place_id)?.id,
   };
@@ -696,19 +722,29 @@ function openEditLoan(l) {
   byId('ed-reason').value = l.reason;
   byId('ed-reason').disabled = lent;
   byId('ed-due').value = l.due_date ?? '';
-  byId('ed-nodue').checked = !l.due_date;
-  byId('ed-due').disabled = !l.due_date;
-  byId('ed-hint').textContent = lent ? '貸出中は返却期限だけ変えられます（変更は記録に残ります）。' : '';
+  setDueRange(byId('ed-due'), lent);
+  // 未成年・団員の印は入力待ちのときだけ変えられる（同意した内容と違ってしまうため）
+  byId('ed-flags').hidden = lent;
+  byId('ed-minor').checked = !!l.is_minor;
+  byId('ed-member').checked = !!l.is_member;
+  byId('ed-hint').textContent = lent ? '貸出中は返却期限だけ変えられます（延長・短縮とも記録に残ります）。保存したあと、新しい期間が入った誓約書を印刷して、借りる人に渡してください。' : '';
   openModal('modal-edit');
 }
 async function saveEditLoan() {
-  const noDue = byId('ed-nodue').checked;
-  if (!noDue && !byId('ed-due').value) { E.toast('返却期限を選ぶか、「期限を決めない」にチェックしてください', 'error'); return; }
-  const { error } = await _sb.rpc('eq_update_loan', { p_loan: S.editing.id, p_reason: byId('ed-reason').value, p_due: noDue ? null : byId('ed-due').value });
+  const due = byId('ed-due').value;
+  if (!due) { E.toast('返却期限を選んでください（貸出期間は1年以内です）', 'error'); return; }
+  if (due > dueMax()) { E.toast(`返却期限は ${E.fmtDate(dueMax())} までです（1年以内）`, 'error'); return; }
+  const lent = S.editing.status === 'active';
+  const { error } = await _sb.rpc('eq_update_loan', { p_loan: S.editing.id, p_reason: byId('ed-reason').value, p_due: due,
+    p_minor: lent ? null : byId('ed-minor').checked, p_member: lent ? null : byId('ed-member').checked });
   if (error) { E.toast(E.errMsg(error), 'error'); return; }
   closeModal('modal-edit');
   E.toast('保存しました', 'success');
+  const id = S.editing.id, changed = lent && due !== S.editing.due_date;
   await reloadAndShow();
+  // 延長・短縮したら、新しい期間の誓約書を印刷して渡す（誓約書 第2条の「追加で発行する書類」）
+  const l = S.loans.find((x) => x.id === id);
+  if (changed && l && confirm('返却期限を変えました。新しい期間が入った誓約書を印刷して、借りる人に渡しますか？')) printPledge(l);
 }
 async function cancelLoan(l) {
   const reason = prompt(`No.${l.loan_no}（${l.borrower_name}）を取り消します。理由を入力してください`);
@@ -744,8 +780,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   byId('btn-n-scan').addEventListener('click', () => {
     if (byId('cam-block').hidden) placeCamera('n-cam-slot'); else stopWork();
   });
-  byId('n-nodue').addEventListener('change', () => { byId('n-due').disabled = byId('n-nodue').checked; if (byId('n-nodue').checked) byId('n-due').value = ''; });
-  byId('ed-nodue').addEventListener('change', () => { byId('ed-due').disabled = byId('ed-nodue').checked; if (byId('ed-nodue').checked) byId('ed-due').value = ''; });
   byId('btn-n-save').addEventListener('click', saveNew);
   byId('btn-ed-save').addEventListener('click', saveEditLoan);
   byId('n-search').addEventListener('input', () => renderPick());

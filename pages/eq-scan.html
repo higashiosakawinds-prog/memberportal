@@ -39,12 +39,13 @@
     <div id="return-check" class="card" hidden style="max-width:720px;margin-bottom:var(--space-4);">
       <div class="card__body">
         <h2 class="acct-section__title" style="margin-bottom:var(--space-2);">返却のチェック</h2>
-        <p class="form-hint">誓約書（借りた人の印刷データまたはスクリーンショット）の内容を確かめながら、借りた人がメンテナンスをして、その証明（領収書など）を見せたかを確認してください。備品の状態（第4条）も一緒に確認し、不備があればメモに書いてください。</p>
+        <p class="form-hint">誓約書（借りた人の印刷データまたはスクリーンショット）の内容を確かめながら、借りた人がメンテナンスをして、その証明（領収書など）を見せたかを確認してください。備品の状態（第5条）も一緒に確認し、不備があればメモに書いてください。</p>
         <div id="rc-loan"></div>
-        <label class="eq-check"><input type="checkbox" id="rc-maint"> 返却の前に楽器店でメンテナンス（清掃・調整など）が行われた</label>
-        <label class="eq-check"><input type="checkbox" id="rc-proof"> メンテナンスをしたことを証明する領収書などを確認した</label>
+        <label class="eq-check"><input type="checkbox" id="rc-maint"> <span id="rc-maint-label">返却の前に楽器店でメンテナンス（清掃・調整など）が行われた</span></label>
+        <label class="eq-check" id="rc-proof-wrap"><input type="checkbox" id="rc-proof"> メンテナンスをしたことを証明する領収書などを確認した</label>
+        <p class="form-hint" id="rc-member-note" hidden>団員への貸出のため、楽器店での証明（領収書など）は不要です（誓約書 第7条）。</p>
         <div class="form-group">
-          <label class="form-label" for="rc-note">メモ（どちらかがないときは理由を必ず書く・破損の有無など）</label>
+          <label class="form-label" for="rc-note" id="rc-note-label">メモ（どちらかがないときは理由を必ず書く・破損の有無など）</label>
           <textarea id="rc-note" class="form-control" rows="2" maxlength="500"></textarea>
         </div>
         <button class="btn btn-primary" id="btn-rc-save">確認したので備品の読み取りへ進む</button>
@@ -397,12 +398,18 @@ function renderReturnCheck() {
       <dt>貸出番号</dt><dd>No.${esc(l.loan_no)}</dd>
       <dt>借りた人</dt><dd>${esc(l.borrower_name)}${l.signer_name ? `（誓約: ${esc(l.signer_org ?? '')} ${esc(l.signer_name)}・${esc(l.signer_phone ?? '')}）` : ''}</dd>
       <dt>理由</dt><dd>${esc(l.reason)}</dd>
+      ${l.is_minor && l.guardian_name ? `<dt>保護者</dt><dd>${esc(l.guardian_name)}（${esc(l.guardian_phone ?? '')}）<span class="acct-sub">未成年への貸出。破損などがあったときの連絡先</span></dd>` : ''}
       <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${l.due_date ? esc(E.fmtDate(l.due_date)) : '期限なし'}</dd>
       <dt>備品</dt><dd>${l.items.map((it) => `${esc(it.name)} <span class="eq-num">${esc(it.number)}</span>${it.returned_at ? '（返却済み）' : ''}`).join('<br>')}</dd>
-      <dt>誓約の内容</dt><dd>第4条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第5条: 破損・紛失などの対処と費用は借用者が負担${l.agree_repair ? '（同意済み）' : ''}<br>第6条: 返却前に楽器店でメンテナンスを行い、証明（領収書等）を提示する${l.agree_maintenance ? '（同意済み）' : ''}<br>第8条: 不備があれば再メンテナンス（費用は借用者）</dd>
+      <dt>誓約の内容</dt><dd>第5条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第6条: 破損・紛失などの対処と費用は借用者が負担（通常の傷み・経年劣化は除く）${l.agree_repair ? '（同意済み）' : ''}<br>第7条: 返却前にメンテナンスを行う${l.is_member ? '（団員のため楽器店での証明は不要）' : '。楽器店で行い、証明（領収書等）を提示する'}${l.agree_maintenance ? '（同意済み）' : ''}<br>第9条: 不備があれば再メンテナンス（費用は借用者）</dd>
     </dl>`;
   byId('rc-maint').checked = l.return_maintenance === true;
   byId('rc-proof').checked = l.return_proof === true;
+  // 団員への貸出は楽器店での証明が不要（第7条ただし書き）。証明のチェックは出さない
+  byId('rc-proof-wrap').hidden = !!l.is_member;
+  byId('rc-member-note').hidden = !l.is_member;
+  byId('rc-note-label').textContent = l.is_member ? 'メモ（メンテナンスをしていないときは理由を必ず書く・破損の有無など）' : 'メモ（どちらかがないときは理由を必ず書く・破損の有無など）';
+  byId('rc-maint-label').textContent = l.is_member ? '返却の前にメンテナンス（清掃・調整など）が行われた' : '返却の前に楽器店でメンテナンス（清掃・調整など）が行われた';
   byId('rc-note').value = l.return_note ?? (S.noQr ? '誓約書の QR なしで受付（借りる人が紛失）' : '');
 }
 
