@@ -32,16 +32,17 @@
     <div id="load-error" class="alert alert-warning" hidden></div>
 
     <div id="desk" hidden>
-      <div class="acct-switch" role="tablist">
-        <button type="button" data-mode="receive" role="tab">受け取る</button>
-        <button type="button" data-mode="give" role="tab">渡す <span class="acct-count" id="cnt-give" hidden></span></button>
-      </div>
+      <!-- 受け取る／渡す の切り替え。会計管理者には上の固定の帯の2行目に移る（v2.00 M5 Q11） -->
+      <nav class="acct-tabs" id="tabs" role="tablist" hidden>
+        <button class="acct-tab" type="button" data-mode="receive" role="tab">受け取る（団費）</button>
+        <button class="acct-tab" type="button" data-mode="give" role="tab">渡す <span class="acct-tab__count" id="cnt-give" hidden></span></button>
+      </nav>
 
       <!-- ═════ 受け取る（団員の QR を読む） ═════ -->
       <section data-pane="receive" hidden>
-        <p class="form-hint">団員の「団費・精算」画面に出る QR コードを読み取ってください。団員が選んだ月と額が表示されます。</p>
-        <div class="flex gap-2" style="margin-top:var(--space-3);">
-          <button class="btn btn-gold" id="btn-scan" type="button">カメラを起動</button>
+        <div class="acct-explain">団員の「団費・精算」に出る <b>QR を読む</b>と、団員が選んだ月と額が出ます。現金を受け取ってから記録します。</div>
+        <div class="acct-scan-actions">
+          <button class="btn btn-gold acct-scan-btn" id="btn-scan" type="button" data-qr-icon>QR を読み取る（カメラを起動）</button>
           <button class="btn btn-outline" id="btn-scan-stop" type="button" hidden>止める</button>
         </div>
         <div class="qr-video-wrap" id="scan-wrap" hidden><video id="qr-video" playsinline muted></video></div>
@@ -51,9 +52,10 @@
 
       <!-- ═════ 渡す（返金・キャッシュバック・立替） ═════ -->
       <section data-pane="give" hidden>
-        <div id="give-list-wrap">
-          <p class="form-hint">渡すものがある人です（ご自身の分は別の会計管理者から受け取ってください）。押すと内容を選べます。</p>
-          <div class="acct-give-list" id="give-list"></div>
+        <div id="give-list-wrap" class="acct-give-list">
+          <div class="acct-kpis" id="give-kpis"></div>
+          <div id="give-list"></div>
+          <p class="form-hint" style="margin-top:var(--space-2);">押すと、渡すものを選んで QR を出す画面へ移ります。</p>
           <div id="give-waiting"></div>
         </div>
         <div id="give-detail" hidden></div>
@@ -141,10 +143,12 @@ async function loadAll() {
     byId('load-error').hidden = false;
     byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（「更新」を押して、読み込めてから操作してください）`;
     byId('desk').hidden = true;
+    byId('tabs').hidden = true;   // 上の帯に移った切り替えも隠す
     stopScan();
     throw e;
   }
   byId('desk').hidden = false;
+  byId('tabs').hidden = false;
   renderGive();
   refreshSidebarCounts(true);
 }
@@ -152,7 +156,7 @@ async function loadAll() {
 // ── 渡せるもの・渡せない理由 ──
 const paymentStatus = (id) => S.payments.find((p) => p.id === id)?.status;
 function refundBlock(r) {
-  if (r.payment_id && paymentStatus(r.payment_id) !== 'confirmed') return '元の団費がまだ確定していません（団費管理の「月末の確認」で確定してください）';
+  if (r.payment_id && paymentStatus(r.payment_id) !== 'confirmed') return '元の団費がまだ確定していません（団費管理の「カードの入金確認」で確定してください）';
   if (r.source === 'adjust' && r.created_by === ME) return 'ご自身が「支払いを整理する」で作った返金なので、別の会計管理者が渡します';
   return '';
 }
@@ -183,7 +187,7 @@ function giveTargets() {
 // ════════════════════════════════════════
 function setMode(mode) {
   S.mode = mode;
-  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
+  document.querySelectorAll('[data-mode]').forEach((b) => { b.classList.toggle('active', b.dataset.mode === mode); b.setAttribute('aria-selected', String(b.dataset.mode === mode)); });
   document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== mode; });
   history.replaceState(null, '', `${location.pathname}${location.search}#${mode}`);
   if (mode === 'receive') startScan(); else stopScan();
@@ -220,12 +224,12 @@ async function onDetected(raw) {
       <div class="acct-orig__sub">${esc(months)}分</div>
     </div>
     <div class="dues-form">
-      <button class="btn btn-gold" type="button" id="btn-qr-ok">受け取った（記録して確定）</button>
+      <button class="btn btn-gold" type="button" id="btn-qr-ok">現金を受け取ったので記録する</button>
       <button class="btn btn-outline" type="button" id="btn-qr-cancel">やめる</button>
     </div>
     <p class="form-hint">お金を数えて、${esc(A.yen(data.amount))} ちょうどあることを確かめてから押してください。足りないときは受け取らずに「やめる」を押し、${esc(A.yen(data.amount))} ちょうどを用意してもらってください。<br>あとから団費が上がった月（差額あり）は、差額の額が出ます。</p>`;
   // やめたときはすぐに読み取りを再開しない（カメラの前に残った同じ QR を読み直さないため）
-  byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = '<p class="form-hint" style="margin-top:var(--space-3);">やめました。次の人を読むときは「カメラを起動」を押してください。</p>'; stopScan(); });
+  byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = '<p class="form-hint" style="margin-top:var(--space-3);">やめました。次の人を読むときは「QR を読み取る」を押してください。</p>'; stopScan(); });
   byId('btn-qr-ok').addEventListener('click', async () => {
     const amount = Number(data.amount);
     const btn = byId('btn-qr-ok'); btn.disabled = true;
@@ -235,7 +239,7 @@ async function onDetected(raw) {
     toast(`${data.member_name} さんから ${months}分 ${A.yen(amount)} を受け取りました`, 'success');
     box.innerHTML = '';
     await loadAll().catch(() => {});
-    startScan();   // 続けて次の人を読めるように
+    if (!byId('desk').hidden) startScan();   // 続けて次の人を読めるように（読み込めなかったときは再開しない）
   });
 }
 
@@ -245,30 +249,43 @@ async function onDetected(raw) {
 function renderGive() {
   const targets = giveTargets();
   const ready = targets.filter((t) => t.ok.length);
-  const cnt = byId('cnt-give'); cnt.hidden = !ready.length; cnt.textContent = ready.length;
+  const cnt = byId('cnt-give'); cnt.hidden = !ready.length; cnt.textContent = `${ready.length}人`;
+  // 1人＝1枚。内訳（種類ごとの額）と合計を1行で
+  const sum = (xs) => xs.reduce((s, x) => s + x.amount, 0);
   byId('give-list').innerHTML = ready.length ? ready.map((t) => {
-    const kinds = [];
-    if (t.ok.some((x) => x.funding === 'advance')) kinds.push(`立替${t.ok.filter((x) => x.funding === 'advance').length}件`);
+    const adv = t.ok.filter((x) => x.funding === 'advance');
     const rf = t.ok.filter((x) => x.kind);
-    if (rf.some((r) => r.kind === 'carrier')) kinds.push('キャッシュバック');
-    if (rf.some((r) => r.kind === 'overpaid')) kinds.push('返金（払いすぎ）');
+    const cb = rf.filter((r) => r.kind === 'carrier'), other = rf.filter((r) => r.kind !== 'carrier');
+    const parts = [
+      adv.length ? `立替 ${A.yen(sum(adv))}${adv.length > 1 ? `（${adv.length}件）` : ''}` : '',
+      cb.length ? `キャッシュバック ${A.yen(sum(cb))}` : '',
+      other.length ? `${other.length === 1 ? refundText(other[0]) : `返金 ${other.length}件`} ${A.yen(sum(other))}` : '',
+    ].filter(Boolean);
     return `<button class="acct-give-row" type="button" data-member="${esc(t.id)}">
-      <span><b>${esc(memberName(t.id))} さん</b><small>${esc(kinds.join('・'))}</small></span>
+      <span><b>${esc(memberName(t.id))} さん</b><small>${esc(parts.join('・'))}</small></span>
       <strong>${esc(A.yen(t.total))}</strong></button>`;
   }).join('') : '<p class="acct-empty">今渡せるものはありません</p>';
-  // まだ渡せないもの（承認待ちの立替など）
+  // まだ渡せないもの（承認待ちの立替など）は畳む
   const waiting = [];
+  const waitingMembers = new Set();
   for (const t of targets) {
-    t.advances.filter((e) => advanceBlock(e)).forEach((e) => waiting.push(`${memberName(t.id)} さん 立替 ${A.yen(e.amount)}（${advanceBlock(e)}）`));
-    t.refunds.filter((r) => refundBlock(r)).forEach((r) => waiting.push(`${memberName(t.id)} さん ${refundText(r)} ${A.yen(r.amount)}（${refundBlock(r)}）`));
+    t.advances.filter((e) => advanceBlock(e)).forEach((e) => { waitingMembers.add(t.id); waiting.push(`${memberName(t.id)} さん 立替 ${A.yen(e.amount)}（${advanceBlock(e)}）`); });
+    t.refunds.filter((r) => refundBlock(r)).forEach((r) => { waitingMembers.add(t.id); waiting.push(`${memberName(t.id)} さん ${refundText(r)} ${A.yen(r.amount)}（${refundBlock(r)}）`); });
   }
+  renderKpis([
+    { label: '渡す人', n: ready.length, unit: '人', warn: true },
+    { label: 'まだ渡せない', n: waitingMembers.size, unit: '人' },
+  ]);
   const mine = itemsOf(ME);
   const mineCount = mine.refunds.length + mine.advances.length;
-  byId('give-waiting').innerHTML = (waiting.length || mineCount) ? `<div class="acct-give-note" style="max-width:560px;">
-      ${waiting.length ? `<b>まだ渡せないもの</b><ul style="margin:4px 0 0 1.2em;">${waiting.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
-      ${mineCount ? `<p style="margin-top:${waiting.length ? 'var(--space-2)' : '0'};">ご自身あての分（${mineCount}件）は、別の会計管理者から受け取ってください。</p>` : ''}
-    </div>` : '';
+  byId('give-waiting').innerHTML = `
+    ${waiting.length ? `<details class="acct-more" style="margin-top:var(--space-3);"><summary>まだ渡せない（${esc(waitingMembers.size)}人）</summary>
+      <ul class="acct-donelist">${waiting.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
+    ${mineCount ? `<p class="form-hint" style="margin-top:var(--space-2);">ご自身あての分（${mineCount}件）は、別の会計管理者から受け取ってください。</p>` : ''}`;
   if (S.detailId) openDetail(S.detailId);
+}
+function renderKpis(items) {
+  byId('give-kpis').innerHTML = items.map((k) => `<div class="acct-kpi${k.warn && k.n ? ' is-warn' : ''}">${esc(k.label)}<b>${esc(k.n)}${esc(k.unit)}</b></div>`).join('');
 }
 
 function openDetail(memberId) {
@@ -422,6 +439,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (!A.isManager()) {
     byId('no-access').textContent = `このページは${A.managerRolesText()}のみ使えます。`;
     byId('no-access').hidden = false;
+    byId('btn-reload').hidden = true;
     return;
   }
   A.renderWorkNav('cash-desk');
@@ -446,7 +464,8 @@ function applyInitialMode() {
   const hash = location.hash.replace('#', '');
   const member = params.get('member');
   if (member) { setMode('give'); openDetail(member); return; }
-  setMode(['receive', 'give'].includes(hash) ? hash : 'receive');
+  // # が無いとき（サイドバー・上の帯から）は「渡す」。受け取るときは入口の「団費を受け取る」（#receive）から開く（11/25 団長）
+  setMode(['receive', 'give'].includes(hash) ? hash : 'give');
 }
 </script>
 </body>

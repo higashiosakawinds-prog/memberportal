@@ -1563,6 +1563,21 @@ function clearPersonalDrafts() {
 }
 
 // ─────────────────────────────────────────
+// QR のマーク（v2.00 M5 Q8）
+//   QR を読むためにカメラを開くボタン（または開くとすぐ読む画面へのボタン）の先頭に付ける。
+//   HTML に書いたボタンは data-qr-icon を付ければ初期化時に先頭へ入る。
+//   JS で作るボタンは `${QR_ICON}文言` のように直接入れる。
+// ─────────────────────────────────────────
+const QR_ICON = '<svg class="qr-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h3v2h-3v-2zm-4 4h2v3h-2v-3zm4 0h3v3h-2v-1h-1v-2z"/></svg>';
+
+function addQrIcons(root = document) {
+  root.querySelectorAll('[data-qr-icon]').forEach((el) => {
+    if (el.querySelector(':scope > .qr-ico')) return;
+    el.insertAdjacentHTML('afterbegin', QR_ICON);
+  });
+}
+
+// ─────────────────────────────────────────
 // モーダル制御
 // ─────────────────────────────────────────
 function openModal(id) {
@@ -1584,6 +1599,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderHeader({ currentUser: sessionUser });
   renderSidebar();
   initMobileMenu();
+  addQrIcons();
 
   // ── 認証チェック（未ログインなら警告表示） ──
   if (checkAuth()) return;
