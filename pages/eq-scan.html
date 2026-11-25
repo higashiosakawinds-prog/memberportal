@@ -399,7 +399,7 @@ function renderReturnCheck() {
       <dt>借りた人</dt><dd>${esc(l.borrower_name)}${l.signer_name ? `（誓約: ${esc(l.signer_org ?? '')} ${esc(l.signer_name)}・${esc(l.signer_phone ?? '')}）` : ''}</dd>
       <dt>理由</dt><dd>${esc(l.reason)}</dd>
       ${l.is_minor && l.guardian_name ? `<dt>保護者</dt><dd>${esc(l.guardian_name)}（${esc(l.guardian_phone ?? '')}）<span class="acct-sub">未成年への貸出。破損などがあったときの連絡先</span></dd>` : ''}
-      <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${l.due_date ? esc(E.fmtDate(l.due_date)) : '期限なし'}</dd>
+      <dt>貸出日・期限</dt><dd>${esc(E.fmtDate(l.start_date))} ～ ${l.due_date ? esc(E.fmtDate(l.due_date)) : '期限なし'}${(l.periods ?? []).length > 1 ? `（第${l.periods.length}期・継続 ${l.periods.length - 1} 回。借りる人の誓約書が古い期のものでも返却は受け付けられます）` : ''}</dd>
       <dt>備品</dt><dd>${l.items.map((it) => `${esc(it.name)} <span class="eq-num">${esc(it.number)}</span>${it.returned_at ? '（返却済み）' : ''}`).join('<br>')}</dd>
       <dt>誓約の内容</dt><dd>第5条: 返却時の状態（傷・へこみ・付属品）を一緒に確認する<br>第6条: 破損・紛失などの対処と費用は借用者が負担（通常の傷み・経年劣化は除く）${l.agree_repair ? '（同意済み）' : ''}<br>第7条: 返却前にメンテナンスを行う${l.is_member ? '（団員のため楽器店での証明は不要）' : '。楽器店で行い、証明（領収書等）を提示する'}${l.agree_maintenance ? '（同意済み）' : ''}<br>第9条: 不備があれば再メンテナンス（費用は借用者）</dd>
     </dl>`;

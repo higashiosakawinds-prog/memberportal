@@ -107,6 +107,8 @@
     <div class="pf-noprint" style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-4);">
       <button class="btn btn-primary" id="btn-print">印刷する／PDF に保存</button>
     </div>
+    <!-- 延長（継続）したとき: どの期の誓約書を見る・印刷するか（前の期の誓約書もそのまま残る） -->
+    <div class="pf-noprint pf-periods" id="periods" hidden></div>
     <div class="pf-doc" id="doc"></div>
   </div>
 </div>
@@ -184,18 +186,32 @@ function showView(d) {
   byId('view-status').innerHTML = `
     <div class="alert alert-info"><div>${esc(msg)}</div></div>
     <p class="form-hint" style="margin-top:var(--space-2);">このページのアドレス（URL）で、返却から30日後まで誓約書を見られます。ブックマークするか、印刷・PDF に保存しておいてください。<br>このアドレスを知っている人は誰でも、入力した内容を見られます。ほかの人に送らないでください。</p>`;
+  const ps = d.periods ?? [];
+  const pbox = byId('periods');
+  pbox.hidden = ps.length < 2;
+  pbox.innerHTML = ps.length < 2 ? '' : `<p class="form-hint" style="margin-bottom:var(--space-2);">延長（継続）しています。今は第${ps.length}期です。前の期の誓約書も見る・印刷することができます。</p>
+    ${ps.map((p) => `<button class="btn btn-sm ${p.no === ps.length ? 'btn-primary' : 'btn-outline'}" type="button" data-period="${p.no}">第${p.no}期（${esc(fmtDate(p.start))}～${esc(fmtDate(p.due))}）</button>`).join(' ')}`;
+  pbox.onclick = (e) => {
+    const b = e.target.closest('[data-period]'); if (!b) return;
+    pbox.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('btn-primary', x === b));
+    pbox.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('btn-outline', x !== b));
+    drawDoc(d, Number(b.dataset.period));
+  };
+  drawDoc(d, ps.length || 1);
+  byId('form-area').hidden = true;
+  byId('view-area').hidden = false;
+  window.scrollTo(0, 0);
+}
+function drawDoc(d, period) {
   const doc = byId('doc');
   doc.innerHTML = PledgeDoc.html({
     title: d.terms_title, body: d.terms_body, version: d.terms_version, loan_no: d.loan_no,
     reason: d.reason, start_date: d.start_date, due_date: d.due_date, status: d.status,
-    items: d.items, signer: d.signer, is_minor: d.is_minor, is_member: d.is_member, guardian: d.guardian, due_changes: d.due_changes, agree_guardian: d.agree_guardian,
+    items: d.items, signer: d.signer, is_minor: d.is_minor, is_member: d.is_member, guardian: d.guardian, periods: d.periods, period, agree_guardian: d.agree_guardian,
     agree_repair: d.agree_repair, agree_maintenance: d.agree_maintenance,
     agreed_at: d.agreed_at, approved_at: d.approved_at, qr_id: d.qr_id,
   });
   PledgeDoc.drawQr(doc, 140);
-  byId('form-area').hidden = true;
-  byId('view-area').hidden = false;
-  window.scrollTo(0, 0);
 }
 
 async function submit(ev) {
