@@ -973,8 +973,11 @@ async function loadPdfList(scoreId) {
     return;
   }
 
+  // 名前変更で使う（名前を onclick の文字列に埋め込まないよう、ID から引く）
+  loadedPdfs = Object.fromEntries(data.map(p => [p.id, p]));
+
   listEl.innerHTML = data.map(pdf => `
-    <div class="pdf-row" id="pdf-row-${pdf.id}">
+    <div class="pdf-row" id="pdf-row-${pdf.id}" style="flex-wrap:wrap;">
       <div style="flex:1;min-width:0;cursor:pointer;" onclick="openPdfViewer('${escHtml(pdf.storage_path)}','${escHtml(pdf.file_name)}')">
         <div class="pdf-row__name" style="display:flex;align-items:center;gap:var(--space-2);">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="#e74c3c" stroke-width="1.5" width="16" height="16" style="flex-shrink:0;">
@@ -992,11 +995,82 @@ async function loadPdfList(scoreId) {
           </svg>
           開く・DL
         </button>
+        <button class="btn btn-sm btn-outline" onclick="startRenamePdf('${pdf.id}')">名前変更</button>
         <button class="btn btn-sm btn-outline" style="color:var(--danger);border-color:var(--danger);"
           onclick="deletePdf('${pdf.id}','${escHtml(pdf.storage_path)}')">削除</button>
       </div>
+      <div id="pdf-rename-${pdf.id}" hidden style="flex-basis:100%;margin-top:var(--space-2);">
+        <label class="form-label" style="font-size:var(--text-xs);" for="pdf-rename-input-${pdf.id}">パート名</label>
+        <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;">
+          <input type="text" class="form-control" id="pdf-rename-input-${pdf.id}" style="flex:1;min-width:160px;"
+            placeholder="例：Part1 Fl Ob Cl"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenamePdf('${pdf.id}');}else if(event.key==='Escape'){cancelRenamePdf('${pdf.id}');}">
+          <button class="btn btn-sm btn-primary" id="pdf-rename-save-${pdf.id}" onclick="saveRenamePdf('${pdf.id}')">保存</button>
+          <button class="btn btn-sm btn-outline" onclick="cancelRenamePdf('${pdf.id}')">やめる</button>
+        </div>
+        <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:var(--space-2);">
+          団員の楽譜一覧では、パート名に楽器名（例：Fl・Cl・Sax・Tp・Hn など）が入っているパートの人に表示されます。
+          フレックス譜は、演奏する楽器名を名前に入れてください。Score は団員には表示されず、この画面でだけ開けます。
+        </p>
+      </div>
     </div>
   `).join('');
+}
+
+// ══════════════════════════════════════
+//  PDF の名前（パート名）変更（v1.06）
+//    file_name を「曲名_パート名」で付け直すだけ。Storage のファイル（storage_path）は動かさない
+// ══════════════════════════════════════
+let loadedPdfs = {};  // PDF管理で読み込んだ score_pdfs（id → 行）
+
+function startRenamePdf(pdfId) {
+  const pdf = loadedPdfs[pdfId];
+  const box = document.getElementById(`pdf-rename-${pdfId}`);
+  if (!pdf || !box || !pdfTargetScore) return;
+  // 今のパート名（先頭の「曲名_」を除いたもの）を入れておく
+  const prefix = `${pdfTargetScore.title_ja.replace(/[\/\\:*?"<>|]/g, '_')}_`;
+  const current = pdf.file_name.startsWith(prefix) ? pdf.file_name.slice(prefix.length) : pdf.file_name;
+  const input = document.getElementById(`pdf-rename-input-${pdfId}`);
+  input.value = current;
+  box.hidden = false;
+  input.focus();
+  input.select();
+}
+
+function cancelRenamePdf(pdfId) {
+  const box = document.getElementById(`pdf-rename-${pdfId}`);
+  if (box) box.hidden = true;
+}
+
+async function saveRenamePdf(pdfId) {
+  const pdf = loadedPdfs[pdfId];
+  if (!pdf || !pdfTargetScore || !_sb) return;
+  const label = (document.getElementById(`pdf-rename-input-${pdfId}`)?.value ?? '').trim();
+  if (!label) { showToast('パート名を入力してください', 'error'); return; }
+
+  // アップロード時と同じ付け方（曲名_パート名、使えない文字は _ に）
+  const safeTitleJa = pdfTargetScore.title_ja.replace(/[\/\\:*?"<>|]/g, '_');
+  const safeLabel   = label.replace(/[\/\\:*?"<>|]/g, '_');
+  const fileName    = `${safeTitleJa}_${safeLabel}`;
+  if (fileName === pdf.file_name) { cancelRenamePdf(pdfId); return; }
+
+  const btn = document.getElementById(`pdf-rename-save-${pdfId}`);
+  if (btn?.disabled) return;   // Enter の連打で二重に保存しない
+  if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
+
+  const { data, error } = await _sb.from('score_pdfs')
+    .update({ file_name: fileName })
+    .eq('id', pdfId)
+    .select('id');
+
+  if (error || !data || data.length === 0) {
+    if (btn) { btn.disabled = false; btn.textContent = '保存'; }
+    showToast(`名前を変更できませんでした${error ? `: ${escHtml(error.message)}` : '（対象のPDFが見つかりません）'}`, 'error');
+    return;
+  }
+
+  showToast('PDFの名前を変更しました', 'success');
+  await loadPdfList(pdfTargetScore.id);
 }
 
 // パート選択肢HTML（共通）
