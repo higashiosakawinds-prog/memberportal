@@ -292,6 +292,7 @@ const PART_KEYWORDS = {
   flute:       ['fl','piccolo','picc','flute'],
   oboe:        ['oboe', 'ob'],
   clarinet:    ['clarinet', 'cl','BassCl'],
+  bassclarinet: ['clarinet', 'cl','BassCl'],   // v1.06: バスクラはクラリネットと同じ判定（暫定）
   bassoon:     ['bassoon', 'fg', 'bn'],
   ssaxophone:   ['saxophone', 'sax', 'soprano sax','alto sax', 'tenor sax', 'baritone sax'],
   asaxophone:   ['saxophone', 'sax', 'soprano sax','alto sax', 'tenor sax', 'baritone sax'],
@@ -313,12 +314,18 @@ function isAccessiblePdf(partName, userPart) {
   if (!userPart) return false;
   const lower = partName.toLowerCase();
 
-  // score（指揮者譜）は常に閲覧可
-  if (lower === 'score' || lower.startsWith('score')) return true;
+  // v1.06: Score（指揮者譜）は団員には表示しない（楽譜管理画面でだけ開ける。暫定措置）
+  if (isScorePdf(partName)) return false;
 
   // ユーザーの担当楽器に対応するキーワード群で部分一致チェック
   const keywords = PART_KEYWORDS[userPart] ?? [];
   return keywords.some(kw => lower.includes(kw.toLowerCase()));
+}
+
+// Score（指揮者譜）かどうか（パート名に score / conductor / スコア / 指揮者譜 を含む）
+function isScorePdf(partName) {
+  const lower = String(partName ?? '').toLowerCase();
+  return ['score', 'conductor', 'スコア', '指揮者譜'].some(kw => lower.includes(kw));
 }
 
 // file_name から「曲名_」プレフィックスを除去してパート名を取得
