@@ -334,6 +334,11 @@ function extractPartName(fileName, titleJa) {
   if (fileName.startsWith(prefix)) {
     return fileName.slice(prefix.length);
   }
+  // 登録時は曲名の記号（/\:*?"<>|）を _ に置き換えているので、その形でも外す（v1.06）
+  const safePrefix = `${String(titleJa ?? '').replace(/[\/\\:*?"<>|]/g, '_')}_`;
+  if (fileName.startsWith(safePrefix)) {
+    return fileName.slice(safePrefix.length);
+  }
   // プレフィックスが一致しない場合はfile_nameをそのまま返す
   return fileName;
 }
@@ -383,10 +388,10 @@ async function openDetail(id) {
       ${s.notes      ? `<dt>備考</dt><dd style="white-space:pre-wrap;">${escHtml(s.notes)}</dd>` : ''}
     </dl>
 
-    ${pdfsWithPartName.length > 0 ? `
+    ${pdfsWithPartName.some(pdf => !isScorePdf(pdf.partName)) ? `
       <p style="font-size:var(--text-xs);font-weight:700;color:var(--navy-800);letter-spacing:.1em;text-transform:uppercase;margin-bottom:var(--space-3);">パート一覧</p>
       <div class="part-list mb-6">
-        ${pdfsWithPartName.map(pdf => `<span class="part-tag">${escHtml(pdf.partName)}</span>`).join('')}
+        ${pdfsWithPartName.filter(pdf => !isScorePdf(pdf.partName)).map(pdf => `<span class="part-tag">${escHtml(pdf.partName)}</span>`).join('')}
       </div>
     ` : ''}
 

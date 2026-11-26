@@ -1007,6 +1007,7 @@ async function saveRenamePdf(pdfId) {
   if (fileName === pdf.file_name) { cancelRenamePdf(pdfId); return; }
 
   const btn = document.getElementById(`pdf-rename-save-${pdfId}`);
+  if (btn?.disabled) return;   // Enter の連打で二重に保存しない
   if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
 
   const { data, error } = await _sb.from('score_pdfs')
@@ -1016,7 +1017,7 @@ async function saveRenamePdf(pdfId) {
 
   if (error || !data || data.length === 0) {
     if (btn) { btn.disabled = false; btn.textContent = '保存'; }
-    showToast(`名前を変更できませんでした${error ? `: ${error.message}` : '（対象のPDFが見つかりません）'}`, 'error');
+    showToast(`名前を変更できませんでした${error ? `: ${escHtml(error.message)}` : '（対象のPDFが見つかりません）'}`, 'error');
     return;
   }
 
