@@ -887,29 +887,25 @@ async function loadDuesStatus() {
     return `${y}年${parseInt(m)}月`;
   };
 
-  // GAS URL（dues.htmlと同じ設定）
-  const isGasOk = DUES_GAS_URL && !DUES_GAS_URL.includes('YOUR_DUES_SCRIPT_ID');
-
-  // 支払いデータ取得
-  let paymentRecords = {};
-  if (isGasOk) {
-    const json = await Net.gas(`${DUES_GAS_URL}?action=getMyPayments&memberId=${encodeURIComponent(sessionUser.id)}`);
-    if (!json.ok) throw new Error(json.error || '団費データの取得に失敗しました');
-    paymentRecords = json.data ?? {};
+  if (!_sb) {
+    wrap.innerHTML = `<div style="text-align:center;padding:var(--space-6);color:var(--gray-500);background:var(--white);border-radius:var(--radius-lg);border:1px dashed var(--gray-300);">
+      <p style="font-size:var(--text-sm);">Supabase未接続のため団費の状況を取得できません。</p></div>`;
+    return;
   }
 
-  // 休団中かどうか確認（Supabase profileのcategory）
-  let isRest = false;
-  if (_sb) {
-    const { data: prof } = await _sb
-      .from('profiles')
-      .select('category')
-      .eq('id', sessionUser.id)
-      .single();
-    isRest = prof?.category === 'rest';
-  }
+  // 団費の状態は DB の dues_status から読む（v2.00 でスプレッドシートから移行。団費画面 pages/dues.html と同じ処理）
+  //   会計管理者には全員分が返るので、必ず本人を指定する
+  const [st, pr] = await Promise.all([
+    _sb.rpc('dues_status', { p_from: months[months.length - 1], p_to: months[0], p_member: sessionUser.id }),
+    _sb.from('profiles').select('category,payment_method').eq('id', sessionUser.id).single(),
+  ]);
+  if (st.error) throw st.error;
+  if (pr.error) throw pr.error;
+  const byMonth = {};
+  (st.data ?? []).filter(r => r.member_id === sessionUser.id).forEach(r => { byMonth[r.month] = r; });
+  const isCredit = pr.data?.payment_method === 'credit';
 
-  if (isRest) {
+  if (pr.data?.category === 'rest') {
     wrap.innerHTML = `<div style="text-align:center;padding:var(--space-6);color:var(--gray-500);background:var(--white);border-radius:var(--radius-lg);border:1px solid var(--gray-200);">
       <p style="font-size:var(--text-sm);">休団中のため団費は発生しません。</p></div>`;
     return;
@@ -917,21 +913,25 @@ async function loadDuesStatus() {
 
   // 各月の支払い状況を行として組み立て
   const rows = months.map(ym => {
-    const rec  = paymentRecords[ym];
-    const paid = rec?.paid ?? false;
-    const confirmedAt = (paid && rec?.confirmed_at)
-      ? new Date(rec.confirmed_at).toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' })
-      : null;
+    const status = byMonth[ym]?.status ?? 'not_member';
+    // 状態の名前は js/accounting.js の DUES_STATUS と同じ
+    const LABEL = { paid: '支払い済み', partial: '差額あり', reported: '確認待ち', unpaid: '未払い', due: '今月分',
+                    upcoming: 'これから', rest: '休団', exempt: '免除', free: '0円', not_member: '在籍外' };
+    const BADGE = { paid: 'badge-success', partial: 'badge-warning', unpaid: 'badge-warning', due: 'badge-gold' };
+    const needPay = ['unpaid', 'partial', 'due'].includes(status);
 
-    const statusCell = paid
+    const statusCell = status === 'paid'
       ? `<span class="badge badge-success" style="gap:4px;">
            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
            支払い済み
          </span>`
-      : `<span class="badge badge-warning">未払い</span>`;
+      : `<span class="badge ${BADGE[status] ?? 'badge-navy'}">${escHtml(LABEL[status] ?? status)}</span>`;
 
-    const actionCell = paid
-      ? `<span style="font-size:var(--text-xs);color:var(--gray-400);">${confirmedAt ? `確認：${escHtml(confirmedAt)}` : ''}</span>`
+    // クレジットの団員は手続き不要（毎月末に会計担当者が確認して記録する）
+    const actionCell = !needPay
+      ? ''
+      : isCredit
+      ? `<span style="font-size:var(--text-xs);color:var(--gray-400);">クレジット（月末に確認）</span>`
       : `<a href="pages/dues.html" class="btn btn-sm btn-gold" style="white-space:nowrap;">
            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z"/></svg>
            支払をする
