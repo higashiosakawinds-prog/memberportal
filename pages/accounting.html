@@ -94,14 +94,12 @@ const S = { entries: [], refunds: [], payments: [], refPayments: [], monthPaymen
 async function loadAll() {
   byId('load-error').hidden = true;
   try {
-    await A.syncCarrierCashbacks();   // 終わった月の運搬係のキャッシュバックを先に作る
     const [en, rf, pa, pe, mem] = await Promise.all([
       _sb.from('acct_entries_view').select('id,status,funding,reimb_status,payer_id,entry_date,amount,source_type')
         .or('status.eq.pending,reimb_status.eq.unsettled'),
       // 件数に要る分だけを読む（全期間は読まない。Supabase は1回に1000行まで）
       _sb.from('dues_refunds').select('id,member_id,kind,month,status,ledger_entry_id,payment_id,source,created_by')
-        // 運搬係のキャッシュバックは締めの手順の確認用。全期間は読まず直近24か月だけ（1回に1000行まで）
-        .or(`status.eq.pending,and(status.eq.paid,ledger_entry_id.is.null),and(kind.eq.carrier,month.gte.${A.addMonth(CUR, -24)})`),
+        .or('status.eq.pending,and(status.eq.paid,ledger_entry_id.is.null)'),
       _sb.from('dues_payments').select('id,status,member_id')
         .or('status.eq.reported,and(status.eq.confirmed,ledger_entry_id.is.null,legacy.eq.false)'),
       _sb.from('acct_periods').select('month,status'),
@@ -174,7 +172,7 @@ function creditLeft(m) {
     && !charged.has(r.member_id) && !paidOther(r)).length;
 }
 
-// 返金・キャッシュバックで、今渡せる人（giveMembers のうち返金の分だけ）
+// 返金で、今渡せる人（giveMembers のうち返金の分だけ）
 function refundGiveMembers() {
   const ids = new Set();
   S.refunds.filter((r) => r.status === 'pending' && r.member_id !== ME && (!r.payment_id || paymentConfirmed(r.payment_id))
@@ -223,7 +221,7 @@ function render() {
       chip('dues-admin.html#post', '計上待ち', confirmedNotPosted(), 'act'),
       chipDone(LEDGER),
     ]),
-    flow('返金・キャッシュバック（渡す）', [
+    flow('返金（渡す）', [
       chip('cash-desk.html#give', '渡す前', refundGiveMembers(), 'act', '人'),
       chip('dues-admin.html?kind=refund#post', '計上待ち', refundNotPosted(), 'act'),
       chipDone(LEDGER),
@@ -234,7 +232,7 @@ function render() {
   const tasks = [
     { n: pend, unit: '件', href: 'ledger.html?view=admin#pending', title: '承認する',
       sub: pend ? `申請 ${pend - pendDues}件・団費の計上申請 ${pendDues}件` : '申請と団費の計上を確認して承認・却下' },
-    { n: give, unit: '人', href: 'cash-desk.html#give', title: '現金を渡す', sub: '返金・キャッシュバック・立替' },
+    { n: give, unit: '人', href: 'cash-desk.html#give', title: '現金を渡す', sub: '返金・立替（駐車場代を含む）' },
     { n: cl + rep, unit: '件', href: cardHref(), title: 'カードの入金を確認する',
       sub: (cl + rep) ? [S.target && cl ? `${monthShort(S.target)}分 クレジットの人 ${cl}人` : '', rep ? `確認待ち ${rep}件` : ''].filter(Boolean).join('・')
         : 'クレジットの人の入金を記録・確認待ちの確定' },
@@ -253,11 +251,10 @@ function render() {
   const row = (href, title, desc) => `<a class="acct-linkrow" href="${href}">${esc(title)}<span>${esc(desc)}</span></a>`;
   byId('others').innerHTML = [
     ...tasks.filter((t) => !t.n && !t.href.startsWith('cash-desk')).map((t) => row(t.href, t.title, t.sub)),
-    row('cash-desk.html', '現金の受け渡し', '団費を受け取る／返金・キャッシュバック・立替を渡す'),
+    row('cash-desk.html', '現金の受け渡し', '団費を受け取る／返金・立替を渡す'),
     row(LEDGER, '出納帳', '確定分・CSV・取消・訂正'),
     row('dues-admin.html#status', '団費の状況', '団員ごと・月ごとの支払い状況・期間・個別設定'),
     row('ledger.html?view=admin#reimb', '立替の一覧', 'まだ返していない立替・振込で返したとき'),
-    row('dues-admin.html#carrier', '運搬係のキャッシュバック', '自動で作った分の確認・取り消し'),
     row('dues-admin.html#mail', '督促の連絡', '未払いの人に連絡'),
     row('ledger.html?view=admin#close', '月の締め', '現金を数えて締める・締めの履歴'),
     row('ledger.html?view=admin#settings', '出納の設定', 'カテゴリ・口座・イベント'),
@@ -289,12 +286,9 @@ function renderSteps() {
   byId('steps-title').textContent = `${monthShort(m)}分の締め`;
   byId('steps-lead').textContent = `まだ締めていない一番古い月（${mj}）の手順です。押すとその作業の画面に移ります。残っていても次へ進めますが、承認待ちが残っていると締められません。`;
   const cl = creditLeft(m), rep = reportedCount();
-  const cb = S.refunds.filter((r) => r.kind === 'carrier' && r.month === m);
-  const cbPending = cb.filter((r) => r.status === 'pending').length;
   const give = giveMembers(), post = postCount(), pend = pendingInMonth(m);
   const steps = [
     { done: !cl && !rep, title: `カードの入金の確認${cl ? `（${cl}人）` : ''}・確認待ちの確定${rep ? `（${rep}件）` : ''}`, href: cardHref() },
-    { done: !cbPending, title: `運搬係のキャッシュバックの確認${cb.length ? `（${cb.length}人分・渡す前 ${cbPending}人）` : '（この月の分はありません）'}`, href: 'dues-admin.html#carrier' },
     { done: !give, title: `現金の受け渡し${give ? `（渡し忘れ ${give}人。残っていても締められます）` : '（渡すものはありません）'}`, href: 'cash-desk.html#give' },
     { done: !post, title: `出納へ計上${post ? `（${post}件）` : ''}`, href: 'dues-admin.html#post' },
     { done: !pend, title: `承認待ちを0件にする${pend ? `（${pend}件。ご自身の分は別の会計管理者が承認）` : ''}`, href: 'ledger.html?view=admin#pending' },

@@ -66,11 +66,11 @@ const Accounting = (() => {
   const PAY_METHOD = { cash: '現金', credit: 'クレジット', transfer: '振込' };
   // 団費の理由（DB の dues_status.fee_basis）
   const FEE_BASIS = {
-    normal: '', rest: '休団中（区分の1/3）', special_half: '特例措置（半額）', special_payback: '特例の後払い（1.5倍）',
+    normal: '', rest: '休団中（0円）', special_half: '特例措置（半額）', special_payback: '特例の後払い（1.5倍）',
     override: '個別設定', exempt: '免除', none: '在籍外',
   };
-  // 返金・キャッシュバック（DB の dues_refunds）
-  const REFUND_KIND = { overpaid: '払いすぎの返金', carrier: '運搬係のキャッシュバック' };
+  // 返金（DB の dues_refunds）。carrier は 2026-11-29 に廃止した運搬係のキャッシュバック（過去の行の表示用に残す）
+  const REFUND_KIND = { overpaid: '払いすぎの返金', carrier: '運搬係のキャッシュバック（廃止）' };
   const REFUND_STATUS = {
     pending:   { label: '渡す前',   cls: 'badge-warning' },
     paid:      { label: '渡した',   cls: 'badge-success' },
@@ -954,7 +954,7 @@ const Accounting = (() => {
   }
 
   // ════════════════════════════════════════
-  //  会計管理（v2.00 §20）: 作業の切り替え・運搬係のキャッシュバックの自動作成
+  //  会計管理（v2.00 §20）: 作業の切り替え
   //    入口は accounting.html。出納帳・団費管理はタブのまま、URL でタブを指定して開く
   // ════════════════════════════════════════
   const WORKS = [
@@ -1018,18 +1018,10 @@ const Accounting = (() => {
     if (r.left < s.left) strip.scrollLeft -= s.left - r.left + 12;
     else if (r.right > s.right) strip.scrollLeft += r.right - s.right + 12;
   }
-  // 終わった月の運搬係のキャッシュバックを作る（何度呼んでも同じ月は1回。DB が月末の時点の運搬係で決める）
-  //   失敗しても画面の表示は止めない（次に開いたときにまた作られる）
-  async function syncCarrierCashbacks() {
-    try {
-      const { data, error } = await requireClient().rpc('dues_sync_carrier_cashbacks');
-      if (error) { console.warn('キャッシュバックの自動作成に失敗', error); return 0; }
-      return Number(data || 0);
-    } catch (e) { console.warn(e); return 0; }
-  }
+  // 運搬係のキャッシュバックの自動作成（syncCarrierCashbacks）は 2026-11-29 に廃止（駐車場代は会計申請の立替で精算する）
 
   return {
-    WORKS, renderWorkNav, syncCarrierCashbacks,
+    WORKS, renderWorkNav,
     bindSource, eventForActivity, eventForToday,
     STATUS, REIMB, TYPE_LABEL, SOURCE_LABEL, CORRECTION_LABEL,
     DUES_STATUS, DUES_PAY_STATUS, PAY_METHOD, MEMBER_CAT, FEE_BASIS, REFUND_KIND, REFUND_STATUS, fmtMonthJa, addMonth, revealTab,
