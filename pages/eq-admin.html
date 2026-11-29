@@ -191,8 +191,8 @@ function renderVehicles() {
   const can = E.canVehicle();
   byId('btn-add-vehicle').hidden = !can;
   byId('vehicle-lead').textContent = can
-    ? '車両（B）は10台まで登録できます。車両を登録すると持ち主に「運搬係」の役職が付き（団費のキャッシュバックの対象）、使わない状態にすると外れます。自分の車両は GM に登録してもらってください。'
-    : '車両の登録・変更は GM・団長・副団長が行います（持ち主が運搬係＝団費のキャッシュバックの対象になるため）。QR ラベルの印刷はできます。';
+    ? '車両（B）は10台まで登録できます。車両を登録すると持ち主に「運搬係」の役職が付き（駐車場代は誰でも会計申請で精算できます）、使わない状態にすると外れます。自分の車両は GM に登録してもらってください。'
+    : '車両の登録・変更は GM・団長・副団長が行います（持ち主に「運搬係」の役職が付くため）。QR ラベルの印刷はできます。';
   const list = S.places.filter((p) => p.kind === 'vehicle');
   byId('vehicle-rows').innerHTML = list.map((p) => {
     const q = qrOf('place_id', p.id);

@@ -51,7 +51,7 @@
     <div id="loading" style="text-align:center;padding:var(--space-8);"><div class="loading-spinner" style="margin:0 auto;"></div></div>
 
     <div id="content" hidden>
-      <!-- ⓪ 受け取るお金（返金・キャッシュバック・立替。v2.00 §20: 会計の QR を読み取って受け取る） -->
+      <!-- ⓪ 受け取るお金（返金・立替。v2.00 §20: 会計の QR を読み取って受け取る） -->
       <div class="acct-receive fade-in" id="receive-section" hidden></div>
 
       <!-- ① あなたの団費 -->
@@ -174,7 +174,7 @@
 //    状態は DB の dues_status / dues_member_summary（必ず本人を指定して取得する）
 //    クレジット: 団員の手続きは不要（毎月末に会計担当者が確認して記録する）
 //    現金: 支払う月を1つ（直近6か月・今月まで）選んで QR を表示し、会計担当者が読み取って記録する（先払いはできない）
-//    受け取る: 返金・キャッシュバック・立替は、会計担当者の QR を本人が読み取ると「受け取った」が記録される（立替は精算済みになる。v2.00 §20）
+//    受け取る: 返金・立替（運搬係の駐車場代を含む）は、会計担当者の QR を本人が読み取ると「受け取った」が記録される（立替は精算済みになる。v2.00 §20）
 // ════════════════════════════════════════════════════════════
 const A = Accounting;
 const esc = escHtml;
@@ -196,7 +196,6 @@ const PAY_FROM = A.addMonth(CUR, -5);   // 団員が選べるのは直近6か月
 async function loadAll() {
   byId('load-error').hidden = true;
   try {
-    await A.syncCarrierCashbacks();   // 終わった月の運搬係のキャッシュバックを作る（自分の分がすぐ見えるように）
     const [pr, sum, pays, allocs, pers, ovs, sms, rfs, adv] = await Promise.all([
       _sb.from('profiles').select('id,last_name,first_name,category,payment_method').eq('id', ME).single(),
       // 会計管理者には全員分が返るので、必ず自分を指定する
@@ -292,7 +291,7 @@ function renderHero() {
     </div>
     <div class="dues-hero__stats">
       <div class="dues-hero__stat"><b class="${s?.unpaid_amount ? 'warn' : ''}">${esc(A.yen(s?.unpaid_amount ?? 0))}</b><span>未払い（先月まで・${esc(s?.unpaid_count ?? 0)}か月分）</span></div>
-      <div class="dues-hero__stat"><b>${esc(A.yen(s?.refund_pending ?? 0))}</b><span>返金・キャッシュバック（受け取る前）</span></div>
+      <div class="dues-hero__stat"><b>${esc(A.yen(s?.refund_pending ?? 0))}</b><span>返金（受け取る前）</span></div>
     </div>`;
 }
 
@@ -309,7 +308,7 @@ function renderTimeline() {
     const fee = rateIn(p);
     if (p.kind === 'billable') items.push({ from: p.start_month, cls: '', when: range(p.start_month, p.end_month), what: catLabel(p.category), fee: fee != null ? `月 ${A.yen(fee)}` : '' });
     else if (p.kind === 'rest') items.push({ from: p.start_month, cls: 'is-rest', when: range(p.start_month, p.end_month), what: '休団', fee: fee != null ? `月 ${A.yen(fee)}` : '',
-      note: ['regular', 'regular_student'].includes(p.category) ? `休団前の区分（${catLabel(p.category)}）の1/3です` : '休団中の団費はかかりません' });
+      note: '休団中の団費はかかりません' + (S.profile?.payment_method === 'credit' ? '。カードの請求は止まりませんが、請求された分は全額を現金でお返しします（月末の確認のあと、練習日に受け取れます）' : '') });
     else items.push({ from: p.start_month, cls: 'is-none', when: range(p.start_month, p.end_month), what: '免除', fee: '0円' });
   }
   for (const sm of S.sms) {
@@ -350,7 +349,7 @@ function renderPay() {
   if (pm === 'credit') {
     head = `<div class="dues-note-card">
       <p style="font-weight:700;color:var(--navy-800);">クレジットでお支払いの方は、手続きは必要ありません。</p>
-      <p style="margin-top:var(--space-2);">毎月末に会計担当者がお支払いを確認し、「支払済」にします。休団・特例措置で団費が少ない月は、差額を現金でお返しします。お返しする分があるときは、この画面の一番上に「受け取るお金があります」が表示されます。</p>
+      <p style="margin-top:var(--space-2);">毎月末に会計担当者がお支払いを確認し、「支払済」にします。休団中の月もカードの請求は続きます。その全額と、特例措置の月の差額を、月末の確認のあと現金でお返しします。お返しする分があるときは、この画面の一番上に「受け取るお金があります」が表示されます。</p>
       ${due.length ? `<p style="margin-top:var(--space-2);">まだ確認されていない月: ${esc(due.map((m) => A.fmtMonthJa(m.month)).join('、'))}</p>` : ''}
     </div>`;
     if (!list.length) { area.innerHTML = head + olderNote; return; }
@@ -419,7 +418,7 @@ async function showQR() {
   }, 3000);
 }
 
-// ── 受け取るお金（返金・キャッシュバック・立替）
+// ── 受け取るお金（返金・立替）
 const advReady = () => S.advances.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled' && e.entry_date <= TODAY);
 // 返金は、元の団費の支払いが確定してから受け取れる（会計管理者の「現金の受け渡し」・サイドバーの印と同じ数え方）
 const refundReady = (r) => !r.payment_id || S.payments.find((p) => p.id === r.payment_id)?.status === 'confirmed';
@@ -433,8 +432,7 @@ function renderReceive() {
   const total = refunds.reduce((s, r) => s + r.amount, 0) + advs.reduce((s, e) => s + e.amount, 0);
   const parts = [];
   if (advs.length) parts.push(`立替 ${advs.length}件`);
-  if (refunds.some((r) => r.kind === 'carrier')) parts.push('キャッシュバック');
-  if (refunds.some((r) => r.kind === 'overpaid')) parts.push('返金');
+  if (refunds.length) parts.push('返金');   // 運搬係のキャッシュバック（kind='carrier'）は 2026-11-29 に廃止。過去の行も返金として数える
   const line = (label, amount) => `<li>${esc(label)} <strong>${esc(A.yen(amount))}</strong></li>`;
   el.innerHTML = `
     <div class="acct-receive__title">受け取るお金があります　${esc(A.yen(total))}</div>
@@ -467,7 +465,7 @@ function renderAdvances() {
         ${td('状態', advState(e))}
       </tr>`).join('')}</tbody></table></div>
       <p class="form-hint" style="margin-top:var(--space-2);">申請の詳細や写真の追加は「<a href="ledger.html#mine">会計申請</a>」の「自分の申請」から行えます。</p>` : ''}
-    ${recentRefunds.length ? `<p class="form-label" style="margin-top:var(--space-4);">最近受け取った返金・キャッシュバック</p><ul style="margin-left:1.2em;">${recentRefunds.map((r) => `<li>${esc(A.fmtDateTime(r.paid_at))} ${esc(A.REFUND_KIND[r.kind] ?? r.kind)} ${esc(A.yen(r.amount))}</li>`).join('')}</ul>` : ''}`;
+    ${recentRefunds.length ? `<p class="form-label" style="margin-top:var(--space-4);">最近受け取った返金</p><ul style="margin-left:1.2em;">${recentRefunds.map((r) => `<li>${esc(A.fmtDateTime(r.paid_at))} ${esc(A.REFUND_KIND[r.kind] ?? r.kind)} ${esc(A.yen(r.amount))}</li>`).join('')}</ul>` : ''}`;
 }
 let scanner = null;
 function closeScan() { scanner?.stop(); closeModal('modal-scan'); }

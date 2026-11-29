@@ -50,7 +50,7 @@
         <div id="scan-result"></div>
       </section>
 
-      <!-- ═════ 渡す（返金・キャッシュバック・立替） ═════ -->
+      <!-- ═════ 渡す（返金・立替） ═════ -->
       <section data-pane="give" hidden>
         <div id="give-list-wrap" class="acct-give-list">
           <div class="acct-kpis" id="give-kpis"></div>
@@ -97,9 +97,10 @@
 // ════════════════════════════════════════════════════════════
 //  現金の受け渡し（会計管理者・v2.00 会計詳細設計 §20）
 //    受け取る: 団員の QR（"HSD1:<合言葉>"）を読み取る → 内容を確かめて記録（今までの団費管理と同じ）
-//    渡す:     返金・キャッシュバック・立替を選んで1枚の QR を表示 → 本人が読み取ると記録される（Q4）
+//    渡す:     返金・立替を選んで1枚の QR を表示 → 本人が読み取ると記録される（Q4）
 //              立替は精算済み（精算した人＝QR を出した会計、受け取った人＝本人、現金・今日）。計上は不要
-//              返金・キャッシュバックは「渡した」になり、出納へ計上する（今どおり手で。Q8）
+//              返金は「渡した」になり、出納へ計上する（今どおり手で。Q8）
+//    運搬係のキャッシュバックは 2026-11-29 に廃止（駐車場代は立替）。kind='carrier' の表示は過去の行のために残す
 //    受け取る団費と渡す立替は差し引きしない（Q6）。権限・業務ルールはすべて DB で判定している
 // ════════════════════════════════════════════════════════════
 const A = Accounting;
@@ -119,7 +120,6 @@ const refundText = (r) => `${A.REFUND_KIND[r.kind] ?? r.kind}${r.month ? `（${A
 async function loadAll() {
   byId('load-error').hidden = true;
   try {
-    await A.syncCarrierCashbacks();
     await A.loadMasters(true);
     const [mem, rf, en, sum] = await Promise.all([
       _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana').order('last_kana').order('first_kana'),
@@ -367,7 +367,7 @@ async function showGiveQr() {
   const adv = picked.filter((x) => x.kind === 'advance'), rf = picked.filter((x) => x.kind === 'refund');
   byId('gq-items').innerHTML = `<div class="acct-give-box" style="padding:var(--space-3);">
       ${adv.length ? `<div class="acct-give-item" style="cursor:default;"><span>立替 ${adv.length}件</span><span class="num">${esc(A.yen(adv.reduce((s, x) => s + x.amount, 0)))}</span></div>` : ''}
-      ${rf.length ? `<div class="acct-give-item" style="cursor:default;"><span>返金・キャッシュバック ${rf.length}件</span><span class="num">${esc(A.yen(rf.reduce((s, x) => s + x.amount, 0)))}</span></div>` : ''}
+      ${rf.length ? `<div class="acct-give-item" style="cursor:default;"><span>返金 ${rf.length}件</span><span class="num">${esc(A.yen(rf.reduce((s, x) => s + x.amount, 0)))}</span></div>` : ''}
       <div class="acct-give-total"><span>渡す額</span><span>${esc(A.yen(data.amount))}</span></div></div>`;
   openModal('modal-give-qr');
   stopGiveWait();
@@ -400,7 +400,7 @@ function showGiveDone(w, via) {
     <p style="font-size:var(--text-lg);font-weight:800;color:var(--navy-800);text-align:center;margin:var(--space-3) 0;">${via === 'qr' ? `現金 ${esc(A.yen(w.amount))} を渡してください` : `現金 ${esc(A.yen(w.amount))} を渡した記録を残しました`}</p>
     <ul class="form-hint" style="margin-left:1.2em;">
       ${w.entryIds.length ? '<li>立替は精算済み（現金・今日）になりました。出納への計上は要りません。</li>' : ''}
-      ${w.refundIds.length ? '<li>返金・キャッシュバックは「出納へ計上」に並びます（あとでまとめて計上してください）。</li>' : ''}
+      ${w.refundIds.length ? '<li>返金は「出納へ計上」に並びます（あとでまとめて計上してください）。</li>' : ''}
     </ul>
     <button class="btn btn-gold" type="button" id="btn-gq-ok" style="width:100%;justify-content:center;margin-top:var(--space-3);">閉じる</button>`;
   byId('btn-gq-ok').addEventListener('click', () => closeModal('modal-give-qr'));

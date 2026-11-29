@@ -32,7 +32,6 @@
     <nav class="acct-tabs" id="tabs" hidden>
       <button class="acct-tab" data-tab="status"   type="button">支払い状況</button>
       <button class="acct-tab" data-tab="monthly"  type="button">カードの入金確認 <span class="acct-tab__count" id="cnt-monthly" hidden></span></button>
-      <button class="acct-tab" data-tab="carrier"  type="button">キャッシュバック <span class="acct-tab__count" id="cnt-carrier" hidden></span></button>
       <button class="acct-tab" data-tab="post"     type="button">出納へ計上 <span class="acct-tab__count" id="cnt-post" hidden></span></button>
       <button class="acct-tab" data-tab="mail"     type="button">督促</button>
       <button class="acct-tab" data-tab="settings" type="button">設定</button>
@@ -66,7 +65,7 @@
       <details class="acct-about">
         <summary>この画面について・色の見方</summary>
         <div class="acct-about__body">
-          <p>団員ごとに、月の状態（済・未払い・確認待ち・休団）を見ます。名前や月を押すと、その人の期間・個別設定・支払いの記録が開きます。</p>
+          <p>団員ごとに、月の状態（済・未払い・確認待ち・休団は「休・0円」）を見ます。名前や月を押すと、その人の期間・個別設定・支払いの記録が開きます。</p>
           <div class="dues-legend" id="st-legend"></div>
         </div>
       </details>
@@ -125,45 +124,13 @@
       </div>
     </section>
 
-    <!-- ═════ 運搬係のキャッシュバック（自動で作る。v2.00 §20 Q14・Q16〜Q19） ═════ -->
-    <section class="acct-panel" data-panel="carrier" hidden>
-      <details class="acct-about">
-        <summary>この画面について</summary>
-        <div class="acct-about__body">
-          <p>車両が登録されていて、<b>月末の時点で運搬係</b>の人（その月に団費が発生している人）に、月が終わると自動でキャッシュバックが作られます。
-          渡すのは「<a href="cash-desk.html#give">現金の受け渡し</a>」で、返金と一緒に QR で渡せます。
-          その月に要らないときは、渡す前に「取り消す」を押してください（理由が必要・取り消した月は作り直されません。ご自身の分は別の会計管理者が扱います）。</p>
-        </div>
-      </details>
-      <div class="acct-toolbar">
-        <select class="form-control" id="cb-month" aria-label="月"></select>
-        <span id="cb-info" class="acct-sub"></span>
-      </div>
-      <div class="acct-kpis" id="cb-kpis"></div>
-      <div class="acct-table-wrap">
-        <table class="acct-table">
-          <thead><tr><th>団員</th><th>運搬係の期間</th><th class="num">額</th><th>状態</th><th></th></tr></thead>
-          <tbody id="cb-tbody"></tbody>
-        </table>
-      </div>
-      <details class="acct-more" id="cb-done-wrap" hidden>
-        <summary>渡した・取り消した（<span id="cb-done-n">0</span>人）</summary>
-        <div class="acct-table-wrap">
-          <table class="acct-table">
-            <thead><tr><th>団員</th><th>運搬係の期間</th><th class="num">額</th><th>状態</th><th></th></tr></thead>
-            <tbody id="cb-done"></tbody>
-          </table>
-        </div>
-      </details>
-    </section>
-
     <!-- ═════ 出納へ計上 ═════ -->
     <section class="acct-panel" data-panel="post" hidden>
       <details class="acct-about">
         <summary>この画面について</summary>
         <div class="acct-about__body">
           <p>確定した支払いを、出納の「団費収入」として申請します。現金・クレジット・振込は入金先が違うので、<b>種類ごとに分けて</b>計上します。
-          クレジットの手数料は支出（支払手数料）として別の行になります。渡した返金・キャッシュバックは支出（団費の返金）として申請します。
+          クレジットの手数料は支出（支払手数料）として別の行になります。渡した返金は支出（団費の返金）として申請します。
           申請は別の会計管理者が承認すると出納帳に記録されます。出納帳では「内訳」から、誰のいつの分が含まれているかを見られます。</p>
         </div>
       </details>
@@ -228,8 +195,9 @@
       <details class="acct-more acct-more--section" open>
         <summary>団費の金額（月額）</summary>
         <p class="form-hint">金額を変えるときは「何月から」を指定します（今月以降）。それより前の月は前の金額のまま計算されます。<br>
-          休団中は休団前の区分の1/3（正団員・正団員（学生）だけ。ほかの区分は0円）、特例措置の期間は通常の半額、特例のあとは同じ月数（休団の月は数えない）だけ通常の1.5倍になります。これに当てはまらない月は、団員ごとの「個別設定」で決めます。<br>
-          「運搬係のキャッシュバック」は、役職が運搬係の人に毎月現金で渡す額です。</p>
+          休団中は0円、特例措置の期間は通常の半額、特例のあとは同じ月数（休団の月は数えない）だけ通常の1.5倍になります。これに当てはまらない月は、団員ごとの「個別設定」で決めます。<br>
+          休団中もカードの請求は続きます。その分は月末の入金確認のあと、全額を現金で返します。<br>
+          運搬係の駐車場代は、会計申請の区分「駐車場代（運搬）」で申請してもらいます（内容に「運搬係キャッシュバック」と書く）。</p>
         <div class="dues-form">
           <label class="form-group"><span class="form-label">区分</span><select class="form-control" id="fee-cat"></select></label>
           <label class="form-group"><span class="form-label">適用開始月</span><input type="month" class="form-control" id="fee-from"></label>
@@ -277,13 +245,14 @@ const toast = A.toast;
 const ME = A.me();
 const CUR = A.todayStr().slice(0, 7);
 const CATS = ['regular', 'regular_student', 'trainee', 'support'];
-const RATE_CATS = [...CATS, 'carrier_cashback'];
-const rateLabel = (c) => (c === 'carrier_cashback' ? '運搬係のキャッシュバック' : (A.MEMBER_CAT[c] ?? c));
+// 運搬係のキャッシュバック（carrier_cashback）は 2026-11-29 に廃止（DB で 0円に固定）。設定の一覧にも出さない
+const RATE_CATS = [...CATS];
+const rateLabel = (c) => (A.MEMBER_CAT[c] ?? c);
 const SHORT = { paid: '済', partial: '差額', reported: '確認待ち', unpaid: '未', due: '今月', upcoming: '', rest: '休', exempt: '免', free: '0円', not_member: '' };
 
 const S = {
   members: [], summary: {}, status: {}, payments: [], allocs: [], periods: [], fees: [], overrides: [], refunds: [],
-  carrierPeriods: [], feeRateBp: 0, closedMonths: [],
+  feeRateBp: 0, closedMonths: [],
   fy: A.fiscalYearOf(A.todayStr()), tab: null,
 };
 const byId = (id) => document.getElementById(id);
@@ -299,12 +268,11 @@ const recentMonths = () => Array.from({ length: 12 }, (_, i) => A.addMonth(CUR, 
 async function loadAll() {
   byId('load-error').hidden = true;
   try {
-    await A.syncCarrierCashbacks();   // 終わった月の運搬係のキャッシュバックを先に作る（何度呼んでも同じ月は1回）
     // 選んだ年度の12か月に加え、「カードの入金確認」（今月から12か月）「督促の連絡」（先月から12か月）の月も読む
     const months = fyMonths(S.fy);
     const from = [months[0], A.addMonth(CUR, -12)].sort()[0];   // 督促は先月から12か月前まで選べる
     const to = [months[11], CUR].sort()[1];
-    const [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps, prd] = await Promise.all([
+    const [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, prd] = await Promise.all([
       _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana,part,category,email,payment_method,roles').order('last_kana').order('first_kana'),
       _sb.rpc('dues_member_summary'),
       _sb.rpc('dues_status', { p_from: from, p_to: to }),
@@ -315,10 +283,9 @@ async function loadAll() {
       _sb.from('dues_fee_overrides').select('*').order('month'),
       _sb.from('dues_refunds').select('*').order('created_at', { ascending: false }),
       _sb.from('dues_config').select('key,value'),
-      _sb.from('dues_carrier_periods').select('member_id,started_at,ended_at').order('started_at'),
       _sb.from('acct_periods').select('month,status'),   // カードの入金確認の件数を「締める月」で数えるため
     ]);
-    const err = [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, cps, prd].find((r) => r.error)?.error;
+    const err = [mem, sum, st, pays, allocs, pers, fees, ovs, rfs, cfg, prd].find((r) => r.error)?.error;
     if (err) throw err;
     S.members = mem.data ?? [];
     S.summary = Object.fromEntries((sum.data ?? []).map((r) => [r.member_id, r]));
@@ -327,11 +294,10 @@ async function loadAll() {
     S.payments = pays.data ?? [];
     S.allocs = allocs.data ?? [];
     S.periods = pers.data ?? [];
-    S.fees = fees.data ?? [];
+    S.fees = (fees.data ?? []).filter((f) => RATE_CATS.includes(f.category));
     S.overrides = ovs.data ?? [];
     S.refunds = rfs.data ?? [];
     S.feeRateBp = Number((cfg.data ?? []).find((r) => r.key === 'card_fee_rate_bp')?.value ?? 0);
-    S.carrierPeriods = cps.data ?? [];
     S.closedMonths = (prd.data ?? []).filter((p) => p.status === 'closed').map((p) => p.month).sort();
   } catch (e) {
     byId('load-error').hidden = false;
@@ -347,7 +313,6 @@ function renderCounts() {
     + S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).length);
   // カードの入金確認: 締める月のまだ記録していない人＋確認待ち（会計管理の入口と同じ数え方・11/25 団長）
   set('cnt-monthly', (closingMonth() ? cardRows(closingMonth()).todo.length : 0) + pendingConfirms().length);
-  set('cnt-carrier', S.refunds.filter((r) => r.kind === 'carrier' && r.status === 'pending').length);
 }
 
 // ════════════════════════════════════════
@@ -362,7 +327,7 @@ function setTab(tab) {
   A.revealTab(document.querySelector('.acct-tab.active'));   // 入口から開いたときも選んだタブを見える位置へ
 }
 function renderTab() {
-  ({ status: renderStatus, monthly: renderMonthly, carrier: renderCarrier, post: renderPost, mail: renderMail, settings: renderSettings })[S.tab]?.();
+  ({ status: renderStatus, monthly: renderMonthly, post: renderPost, mail: renderMail, settings: renderSettings })[S.tab]?.();
 }
 
 // ── 行を押して選ぶ（確認待ち・計上で共通） ──
@@ -419,8 +384,8 @@ function fillStatusFilters() {
   }
   const catSel = byId('st-cat');
   if (catSel.options.length <= 1) catSel.innerHTML += CATS.map((c) => `<option value="${c}">${esc(A.MEMBER_CAT[c] ?? c)}</option>`).join('');
-  byId('st-legend').innerHTML = ['paid', 'partial', 'reported', 'unpaid', 'due', 'upcoming', 'rest', 'exempt', 'not_member'].map((s) => A.duesBadge(s)).join(' ')
-    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中（区分の1/3。正団員・学生のみ）　特＝特例措置・後払い　個＝個別設定　差額＝あとから団費が上がった月（差額だけ受け取る）</span>';
+  byId('st-legend').innerHTML = ['paid', 'partial', 'reported', 'unpaid', 'due', 'upcoming', 'free', 'exempt', 'not_member'].map((s) => A.duesBadge(s)).join(' ')
+    + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中　0円＝団費なし　免＝免除　特＝特例措置・後払い　個＝個別設定　差額＝あとから団費が上がった月（差額だけ受け取る）</span>';
 }
 function memberMatches(m, { f = byId('st-filter').value, q = byId('st-q').value.trim().toLowerCase() } = {}) {
   const cat = byId('st-cat').value, pm = byId('st-pm').value;
@@ -513,7 +478,7 @@ async function setPaymentMethod(memberId, value, sel) {
 //  団員の詳細（期間・支払いの記録）
 // ════════════════════════════════════════
 let mbCtx = null;
-const KIND_LABEL = { billable: '団費が発生', rest: '休団（区分の1/3）', exempt: '免除（0円）' };
+const KIND_LABEL = { billable: '団費が発生', rest: '休団（0円）', exempt: '免除（0円）' };
 function openMember(memberId, month) {
   const m = S.members.find((x) => x.id === memberId);
   if (!m) return;
@@ -568,14 +533,14 @@ function openMember(memberId, month) {
         <label class="form-group"><span class="form-label">何月から</span><input type="month" class="form-control" id="pe-from" value="${esc(month ?? CUR)}"></label>
         <label class="form-group"><span class="form-label">何月まで（空欄＝以降ずっと）</span><input type="month" class="form-control" id="pe-to"></label>
         <label class="form-group"><span class="form-label">種類</span><select class="form-control" id="pe-kind">
-          <option value="billable">団費が発生</option><option value="rest">休団（区分の1/3）</option><option value="exempt">免除（0円）</option><option value="none">在籍外（退団など）</option></select></label>
+          <option value="billable">団費が発生</option><option value="rest">休団（0円）</option><option value="exempt">免除（0円）</option><option value="none">在籍外（退団など）</option></select></label>
         <label class="form-group" id="pe-cat-wrap"><span class="form-label" id="pe-cat-label">区分</span><select class="form-control" id="pe-cat">
           ${sum.current_category ? '' : '<option value="" data-auto selected>（休団を始める月の区分）</option>'}
           ${CATS.map((c) => `<option value="${c}" ${sum.current_category === c ? 'selected' : ''}>${esc(A.MEMBER_CAT[c] ?? c)}</option>`).join('')}</select></label>
         <label class="form-group"><span class="form-label">メモ</span><input class="form-control" id="pe-note" maxlength="200"></label>
         <button class="btn btn-gold" type="button" id="btn-pe-save" ${self ? 'disabled' : ''}>期間を保存</button>
       </div>
-      <p class="form-hint">例: 入団した月を直すときは「何月から＝正しい入団月、種類＝団費が発生」、それより前を「在籍外」にします。休団は「休団前の区分」の1/3（正団員・正団員（学生）だけ）。団費が下がった月に充てていた分は「払いすぎ」になるので、「支払いを整理する」を押してください。</p>
+      <p class="form-hint">例: 入団した月を直すときは「何月から＝正しい入団月、種類＝団費が発生」、それより前を「在籍外」にします。休団中は0円です（休団前の区分も記録します）。団費が下がった月に充てていた分は「払いすぎ」になるので、「支払いを整理する」を押してください。</p>
     </div>
 
     <div class="acct-section">
@@ -616,7 +581,7 @@ function openMember(memberId, month) {
     </div>
 
     <div class="acct-section">
-      <div class="acct-section__head"><p class="page-header__eyebrow">REFUND</p><h2 class="acct-section__title">返金・キャッシュバック</h2></div>
+      <div class="acct-section__head"><p class="page-header__eyebrow">REFUND</p><h2 class="acct-section__title">返金</h2></div>
       <div class="acct-table-wrap">
         <table class="acct-table"><thead><tr><th>内容</th><th class="num">金額</th><th>状態</th><th></th></tr></thead><tbody>
           ${rfs.length ? rfs.map((r) => {
@@ -628,7 +593,7 @@ function openMember(memberId, month) {
               ${td('状態', `<span class="badge ${stl.cls}">${esc(stl.label)}</span>${who ? `<span class="acct-sub">${esc(who)}</span>` : ''}${r.ledger_entry_id ? '<span class="acct-sub">出納に計上済み</span>' : ''}${r.cancel_reason ? `<span class="acct-sub">理由: ${esc(r.cancel_reason)}</span>` : ''}`)}
               ${td('', !self && r.status === 'pending' ? `<button class="btn btn-sm btn-outline" type="button" data-rfcancel="${esc(r.id)}">取り消す</button>` : '', 'acct-actions')}
             </tr>`;
-          }).join('') : '<tr><td colspan="4" class="acct-empty">返金・キャッシュバックはありません</td></tr>'}
+          }).join('') : '<tr><td colspan="4" class="acct-empty">返金はありません</td></tr>'}
         </tbody></table>
       </div>
     </div>`;
@@ -729,7 +694,7 @@ async function rejectPayment(id, after) {
   await (after ?? loadAll)();
 }
 async function cancelRefund(id) {
-  const reason = prompt('この返金・キャッシュバックを取り消します。理由を入力してください');
+  const reason = prompt('この返金を取り消します。理由を入力してください');
   if (reason === null) return;
   if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
   const { error } = await _sb.rpc('dues_cancel_refund', { p_id: id, p_reason: reason.trim() });
@@ -876,7 +841,7 @@ function renderMonthly() {
     const rem = Math.max(0, r.fee - r.paid - r.reported);
     const charge = Number(r.card_charge || 0);
     const why = whyOf(r);
-    const basis = r.kind === 'rest' ? `休団中（${A.MEMBER_CAT[r.category] ?? ''}の1/3）` : (A.FEE_BASIS[r.fee_basis] || A.MEMBER_CAT[r.category] || '');
+    const basis = r.kind === 'rest' ? '休団中（団費0円・全額を返金）' : (A.FEE_BASIS[r.fee_basis] || A.MEMBER_CAT[r.category] || '');
     const amount = `${esc(A.yen(charge))}<span class="acct-sub">${why ? `${esc(A.fmtMonthJa(month).replace(/^\d+年/, ''))}の団費 ${esc(A.yen(r.fee))}` : chargeText(r, month, charge, rem)}</span>`;
     const selfNote = m.id === ME ? '<span class="acct-sub">ご自身（確認待ちになります）</span>' : '';
     return `<tr class="${why ? '' : 'acct-selectable'}">
@@ -914,71 +879,6 @@ async function recordMonthly() {
   toast(`${data}人の${A.fmtMonthJa(month)}分を記録しました`, 'success');
   await loadAll();
 }
-// ════════════════════════════════════════
-//  運搬係のキャッシュバック（自動で作る。DB の dues_sync_carrier_cashbacks。会計詳細設計 §20）
-//    月末の時点で運搬係なら、その月が終わったあとに作られる。渡すのは「現金の受け渡し」
-// ════════════════════════════════════════
-const fmtYmd = (ts) => (ts ? new Date(ts).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }) : '');
-function carrierPeriodText(memberId) {
-  const list = S.carrierPeriods.filter((p) => p.member_id === memberId);
-  if (!list.length) return '—';
-  return list.map((p) => `${fmtYmd(p.started_at)}〜${p.ended_at ? fmtYmd(p.ended_at) : ''}`).join('<br>');
-}
-function renderCarrier() {
-  const sel = byId('cb-month');
-  const months = [...new Set(S.refunds.filter((r) => r.kind === 'carrier').map((r) => r.month))].sort().reverse();
-  const cur = sel.value;
-  sel.innerHTML = months.length ? months.map((m) => `<option value="${esc(m)}">${esc(A.fmtMonthJa(m))}</option>`).join('') : '<option value="">まだありません</option>';
-  if (cur && months.includes(cur)) sel.value = cur;
-  else {
-    // 初めて開いたとき: 渡す前が残っている一番古い月（なければ一番新しい月）。タブの赤い数字は全月の合計のため
-    const oldestPending = S.refunds.filter((r) => r.kind === 'carrier' && r.status === 'pending').map((r) => r.month).sort()[0];
-    if (oldestPending) sel.value = oldestPending;
-  }
-  const month = sel.value;
-  const rows = S.refunds.filter((r) => r.kind === 'carrier' && r.month === month)
-    .sort((a, b) => memberName(a.member_id).localeCompare(memberName(b.member_id), 'ja'));
-  const pending = rows.filter((r) => r.status === 'pending');
-  const done = rows.filter((r) => r.status !== 'pending');
-  const now = S.members.filter((m) => (m.roles ?? []).includes('carrier')).length;
-  byId('cb-info').textContent = month ? `今の運搬係 ${now}人` : `今の運搬係 ${now}人。月が終わると自動で作られます`;
-  renderKpis('cb-kpis', month ? [
-    { label: '渡す前', n: pending.length, unit: '人', warn: true },
-    { label: '渡した', n: rows.filter((r) => r.status === 'paid').length, unit: '人' },
-    { label: '取り消し', n: rows.filter((r) => r.status === 'cancelled').length, unit: '人' },
-  ] : []);
-  const rowHtml = (r) => {
-    const st = A.REFUND_STATUS[r.status] ?? { label: r.status, cls: 'badge-navy' };
-    const action = r.status === 'pending'
-      ? (r.member_id === ME ? '<span class="acct-sub">ご自身の分は別の会計管理者が扱います</span>' : `<button class="btn btn-sm btn-outline" type="button" data-cbcancel="${esc(r.id)}">この月を取り消す（理由を書く）</button>`)
-      : r.status === 'paid' ? `<span class="acct-sub">${esc(A.fmtDateTime(r.paid_at))} ${r.paid_via === 'qr' ? 'QR で受け取り' : 'QR なし'}</span>`
-      : `<span class="acct-sub">理由: ${esc(r.cancel_reason ?? '')}${r.cancelled_by ? `（${esc(memberName(r.cancelled_by))}）` : ''}</span>`;
-    return `<tr>
-      ${td('団員', esc(memberName(r.member_id)))}
-      ${td('運搬係の期間', carrierPeriodText(r.member_id))}
-      ${td('額', r.status === 'cancelled' ? '—' : esc(A.yen(r.amount)), 'num')}
-      ${td('状態', `<span class="badge ${st.cls}">${esc(r.status === 'cancelled' ? '取り消し' : st.label)}</span>`)}
-      ${td('', action, 'acct-actions')}
-    </tr>`;
-  };
-  byId('cb-tbody').innerHTML = pending.length ? pending.map(rowHtml).join('')
-    : `<tr><td colspan="5" class="acct-empty">${rows.length ? '渡す前のキャッシュバックはありません' : 'この月のキャッシュバックはありません'}</td></tr>`;
-  byId('cb-done-wrap').hidden = !done.length;
-  byId('cb-done-n').textContent = done.length;
-  byId('cb-done').innerHTML = done.map(rowHtml).join('');
-}
-async function cancelCarrier(id) {
-  const r = S.refunds.find((x) => x.id === id);
-  if (!r) return;
-  const reason = prompt(`${memberName(r.member_id)} さんの ${A.fmtMonthJa(r.month)} のキャッシュバックを取り消します（取り消した月は作り直されません）。理由を入力してください`);
-  if (reason === null) return;
-  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
-  const { error } = await _sb.rpc('dues_cancel_refund', { p_id: id, p_reason: reason.trim() });
-  if (error) { toast(A.errMsg(error), 'error'); return; }
-  toast('取り消しました', 'success');
-  await loadAll();
-}
-
 // ════════════════════════════════════════
 //  出納へ計上
 // ════════════════════════════════════════
@@ -1022,7 +922,7 @@ function renderPost() {
   const tb = byId('po-tbody');
   if (refund) {
     const rl = S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)));
-    byId('po-count').textContent = `渡した返金・キャッシュバック（支出）: 未計上 ${rl.length}件`;
+    byId('po-count').textContent = `渡した返金（支出）: 未計上 ${rl.length}件`;
     tb.innerHTML = rl.length ? rl.map((r) => `<tr class="acct-selectable">
         ${pickCell(r.id, '')}
         ${td('団員', esc(memberName(r.member_id)))}
@@ -1219,10 +1119,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const r = e.target.closest('[data-preject]'); if (r) rejectPayment(r.dataset.preject);
   });
 
-  // 運搬係のキャッシュバック
-  byId('cb-month').addEventListener('change', renderCarrier);
-  byId('cb-tbody').addEventListener('click', (e) => { const b = e.target.closest('[data-cbcancel]'); if (b) cancelCarrier(b.dataset.cbcancel); });
-
   // 計上
   bindSelectable('po-tbody', updatePostBar);
   byId('po-kinds').addEventListener('click', (e) => {
@@ -1260,7 +1156,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadAll();
   } catch { return; }
   const hash = location.hash.replace('#', '');
-  setTab(['status', 'monthly', 'carrier', 'post', 'mail', 'settings'].includes(hash) ? hash : 'status');
+  setTab(['status', 'monthly', 'post', 'mail', 'settings'].includes(hash) ? hash : 'status');
 });
 </script>
 </body>
