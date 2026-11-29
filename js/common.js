@@ -399,7 +399,7 @@ const ROLE_DEFINITIONS = [
   { value: 'equipment', label: '備品委員', color: '#ed6d35' },
   { value: 'safety',    label: '安全委員', color: '#388F98' },
   { value: 'recorder',    label: '議事録委員', color: '#9cbb1c' },
-  { value: 'carrier',   label: '運搬係',   color: '#7a5c3e' },   // v2.00: 車両の持ち主。駐車場代を会計申請（区分「駐車場代（運搬）」）で精算する（500円のキャッシュバックは 2026-11-29 に廃止）
+  { value: 'carrier',   label: '運搬係',   color: '#7a5c3e' },   // v2.00: 車両の持ち主。駐車場代を会計申請（カテゴリ「駐車場代（運搬）」）で精算する（500円のキャッシュバックは 2026-11-29 に廃止）
   { value: 'member',    label: '一般団員', color: '#566573' },
 ];
 
