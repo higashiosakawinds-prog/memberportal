@@ -3,136 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>出納帳 — 東大阪吹奏楽団</title>
+  <title>出納 — 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    .form-grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-4); }
-    .summary-row { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-4); margin-bottom:var(--space-6); }
-    .summary-card {
-      background:var(--white); border:1px solid var(--gray-200);
-      border-radius:var(--radius-lg); padding:var(--space-5);
-      transition:box-shadow var(--transition-base);
-    }
-    .summary-card__label { font-size:var(--text-xs); color:var(--gray-500); margin-bottom:var(--space-2); }
-    .summary-card__value { font-family:var(--font-numeric); font-size:var(--text-2xl); font-weight:700; letter-spacing:-0.02em; }
-    .income  { color:var(--success); }
-    .expense { color:var(--danger); }
-    .balance { color:var(--navy-800); }
-
-    .toolbar {
-      display:flex; gap:var(--space-3); flex-wrap:wrap;
-      margin-bottom:var(--space-4); align-items:center;
-    }
-
-    .period-nav {
-      display:flex; align-items:center; gap:var(--space-2);
-      background:var(--white); border:1px solid var(--gray-200);
-      border-radius:var(--radius-lg); padding:var(--space-2) var(--space-3);
-      flex-shrink:0;
-    }
-    .period-nav__btn {
-      width:28px; height:28px; border-radius:var(--radius-sm);
-      display:flex; align-items:center; justify-content:center;
-      color:var(--gray-500); transition:all var(--transition-fast);
-      background:transparent; border:none; cursor:pointer;
-    }
-    .period-nav__btn:hover { background:var(--gray-100); color:var(--navy-800); }
-    .period-nav__label {
-      font-size:var(--text-sm); font-weight:700; color:var(--navy-800);
-      min-width:80px; text-align:center; letter-spacing:.02em;
-    }
-    .period-mode-btns {
-      display:flex; gap:var(--space-1);
-      background:var(--gray-100); border-radius:var(--radius-md);
-      padding:3px;
-    }
-    .period-mode-btn {
-      padding:var(--space-1) var(--space-3); border-radius:6px;
-      font-size:var(--text-xs); font-weight:600; cursor:pointer;
-      border:none; background:transparent; color:var(--gray-500);
-      transition:all var(--transition-fast);
-    }
-    .period-mode-btn.active {
-      background:var(--white); color:var(--navy-800);
-      box-shadow:0 1px 3px rgba(0,0,0,0.12);
-    }
-
-    .refresh-btn {
-      display:inline-flex; align-items:center; gap:var(--space-2);
-      padding:var(--space-2) var(--space-4);
-      border:1px solid var(--gray-300); border-radius:var(--radius-md);
-      font-size:var(--text-sm); font-weight:500; color:var(--gray-700);
-      background:var(--white); cursor:pointer;
-      transition:all var(--transition-fast);
-    }
-    .refresh-btn:hover { border-color:var(--navy-500); color:var(--navy-700); background:var(--gray-100); }
-    .refresh-btn.spinning svg { animation:spin 0.8s linear infinite; }
-
-    .amount-cell {
-      text-align:right; font-family:var(--font-numeric);
-      font-weight:600; font-size:var(--text-base); white-space:nowrap; letter-spacing:-0.02em;
-    }
-    .ledger-table-wrap {
-      overflow-x:auto; -webkit-overflow-scrolling:touch;
-      border-radius:var(--radius-lg); overflow:hidden;
-      border:1px solid var(--gray-200);
-    }
-    .ledger-table-wrap .table { min-width:640px; }
-
-    /* 購入先サブテキスト */
-    .desc-vendor {
-      font-size:10px; color:var(--gray-400);
-      margin-top:2px; display:block;
-    }
-
-    /* 同期ステータスチップ */
-    .sync-status {
-      display:inline-flex; align-items:center; gap:var(--space-1);
-      font-size:10px; font-weight:600; letter-spacing:.05em;
-      padding:2px 8px; border-radius:var(--radius-full);
-    }
-    .sync-status.ok   { background:rgba(39,174,96,.12); color:#1e8449; }
-    .sync-status.err  { background:rgba(192,57,43,.12);  color:var(--danger); }
-    .sync-status.wait { background:rgba(107,114,128,.12); color:var(--gray-500); }
-    .sync-dot { width:6px; height:6px; border-radius:50%; background:currentColor; flex-shrink:0; }
-
-    @media(max-width:768px){
-      /* サマリーは3列維持・コンパクト化 */
-      .summary-row { grid-template-columns:repeat(3,1fr); gap:var(--space-2); }
-      .summary-card { padding:var(--space-3) var(--space-2); }
-      .summary-card__label { font-size:9px; margin-bottom:4px; }
-      .summary-card__value { font-size:var(--text-base); }
-      .toolbar { flex-direction:column; align-items:stretch; }
-      .toolbar select, .toolbar input { max-width:none; width:100%; }
-      .form-grid-2 { grid-template-columns:1fr; }
-      .period-nav { justify-content:center; }
-      /* テーブルの min-width を緩め、購入先列を非表示 */
-      .ledger-table-wrap .table { min-width:unset; }
-      .ledger-col-hide { display:none !important; }
-      .amount-cell { font-size:var(--text-sm); }
-      /* ページヘッダーアクションをスマホで整形 */
-      .page-header__actions {
-        flex-wrap:wrap;
-        gap:var(--space-2);
-        width:100%;
-      }
-      .page-header__actions .sync-status {
-        width:100%;
-        justify-content:center;
-        order:-1;
-      }
-      .page-header__actions .refresh-btn,
-      .page-header__actions .btn {
-        flex:1 1 calc(50% - var(--space-1));
-        min-width:0;
-        justify-content:center;
-        font-size:11px;
-        padding:var(--space-2) var(--space-2);
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="../css/accounting.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
 <body>
 <header class="site-header" id="site-header"></header>
@@ -142,176 +17,322 @@
   <nav class="sidebar" id="sidebar"></nav>
   <main class="main-content">
 
-    <!-- ページヘッダー -->
     <div class="page-header fade-in">
       <div>
-        <p class="page-header__eyebrow">ACCOUNTING</p>
-        <h1 class="page-header__title">出納帳</h1>
+        <p class="page-header__eyebrow" id="page-eyebrow">ACCOUNTING</p>
+        <h1 class="page-header__title" id="page-title">会計申請</h1>
       </div>
       <div class="page-header__actions">
-        <!-- 同期ステータス -->
-        <span class="sync-status wait" id="sync-status-chip" style="align-self:center;">
-          <span class="sync-dot"></span> 未接続
+        <button class="btn btn-outline" id="btn-reload" type="button">更新</button>
+      </div>
+    </div>
+
+    <div class="acct-src-note--warn" id="admin-hint" hidden>承認・出納帳・立替の一覧・月の締め・設定は、サイドバーの「<a href="accounting.html">会計管理</a>」から開きます。</div>
+
+    <nav class="acct-tabs" id="tabs">
+      <button class="acct-tab" data-tab="submit"  type="button" data-member>申請する</button>
+      <button class="acct-tab" data-tab="mine"    type="button" data-member>自分の申請 <span class="acct-tab__count" id="cnt-mine" hidden></span></button>
+      <button class="acct-tab" data-tab="pending" type="button" data-mgr hidden>承認待ち <span class="acct-tab__count" id="cnt-pending" hidden></span></button>
+      <button class="acct-tab" data-tab="ledger"  type="button" data-mgr hidden>出納帳</button>
+      <button class="acct-tab" data-tab="reimb"   type="button" data-mgr hidden>立替の一覧 <span class="acct-tab__count" id="cnt-reimb" hidden></span></button>
+      <button class="acct-tab" data-tab="close"   type="button" data-mgr hidden>月の締め</button>
+      <button class="acct-tab" data-tab="settings" type="button" data-mgr hidden>設定</button>
+    </nav>
+
+    <div id="load-error" class="alert alert-warning" hidden></div>
+
+    <!-- ═════ 申請する ═════ -->
+    <section class="acct-panel" data-panel="submit" hidden>
+      <p class="form-hint" style="margin-bottom:var(--space-4);">
+        支払ったもの・受け取ったものを申請してください。複数あるときは「行を追加」でまとめて申請できます。
+        <span id="submit-approver">会計管理者</span>が承認すると出納帳に記録されます。レシートは写真で付けてください。
+      </p>
+      <div id="rows"></div>
+      <div class="flex gap-2" style="margin-bottom:var(--space-4);flex-wrap:wrap;">
+        <button class="btn btn-outline" id="btn-add-row" type="button">＋ 行を追加</button>
+        <button class="btn btn-outline" id="btn-dup-row" type="button">最後の行を複製</button>
+      </div>
+      <div class="acct-submit-bar">
+        <button class="btn btn-outline btn-sm" id="btn-clear-draft" type="button">入力を消す</button>
+        <span class="acct-submit-bar__sum"><span id="sum-count">0</span>件　<strong id="sum-total">¥0</strong></span>
+        <button class="btn btn-gold" id="btn-submit" type="button">まとめて申請する</button>
+      </div>
+    </section>
+
+    <!-- ═════ 自分の申請 ═════ -->
+    <section class="acct-panel" data-panel="mine" hidden>
+      <div class="acct-toolbar">
+        <select class="form-control" id="mine-filter">
+          <option value="">すべて</option>
+          <option value="pending">承認待ち</option>
+          <option value="approved">承認済み</option>
+          <option value="rejected">却下</option>
+          <option value="unsettled">立替が未精算</option>
+        </select>
+      </div>
+      <div class="acct-table-wrap">
+        <table class="acct-table">
+          <thead><tr><th>日付</th><th>内容</th><th class="num">金額</th><th>状態</th><th>レシート</th><th></th></tr></thead>
+          <tbody id="mine-tbody"></tbody>
+        </table>
+      </div>
+      <input type="file" id="mine-photo-input" accept="image/*,application/pdf" multiple hidden>
+    </section>
+
+    <!-- ═════ 承認待ち ═════ -->
+    <section class="acct-panel" data-panel="pending" hidden>
+      <p class="form-hint" style="margin-bottom:var(--space-3);">
+        承認する申請の行を押して選んでください（もう一度押すと外れます）。
+        ご自身の申請・ご自身が内容を直した申請・ご自身の立替は選べません（別の会計管理者が承認します）。
+      </p>
+      <div class="acct-table-wrap">
+        <table class="acct-table">
+          <thead><tr><th>選択</th><th>日付</th><th>申請者</th><th>内容</th><th class="num">金額</th><th>出どころ</th><th>レシート</th><th></th></tr></thead>
+          <tbody id="pending-tbody"></tbody>
+        </table>
+      </div>
+      <div class="acct-select-bar">
+        <button class="btn btn-outline btn-sm" id="pending-all" type="button">すべて選ぶ</button>
+        <span class="acct-select-bar__info"><strong id="pending-sel-count">0</strong> 件を選択中　<strong id="pending-sel-total">¥0</strong></span>
+        <label class="acct-select-bar__opt">口座が未指定の申請
+          <select class="form-control" id="pending-account"></select></label>
+        <span class="acct-select-bar__go"><button class="btn btn-gold" id="btn-approve" type="button" disabled>承認する</button></span>
+      </div>
+    </section>
+
+    <!-- ═════ 出納帳 ═════ -->
+    <section class="acct-panel" data-panel="ledger" hidden>
+      <div class="acct-toolbar">
+        <select class="form-control" id="lg-mode">
+          <option value="month">月別</option>
+          <option value="fy">年度別（4月〜3月）</option>
+          <option value="all">全期間</option>
+        </select>
+        <span class="acct-period" id="lg-period">
+          <button class="btn btn-outline btn-sm" id="lg-prev" type="button" aria-label="前へ">◀</button>
+          <strong id="lg-label"></strong>
+          <button class="btn btn-outline btn-sm" id="lg-next" type="button" aria-label="次へ">▶</button>
         </span>
-        <!-- 更新ボタン -->
-        <button class="refresh-btn" id="btn-refresh" title="スプレッドシートから再読み込み">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="15" height="15">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
-          </svg>
-          更新
-        </button>
-        <!-- CSV出力 -->
-        <button class="btn btn-outline" id="btn-csv">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="16" height="16">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12M12 16.5V3"/>
-          </svg>
-          CSV
-        </button>
-        <!-- 仕訳追加 -->
-        <button class="btn btn-gold" id="btn-open-add">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
-          </svg>
-          仕訳を追加
-        </button>
+        <select class="form-control" id="lg-type">
+          <option value="">収支すべて</option><option value="income">収入</option><option value="expense">支出</option><option value="transfer">振替</option>
+        </select>
+        <select class="form-control" id="lg-cat"></select>
+        <select class="form-control" id="lg-event"></select>
+        <input type="search" class="form-control acct-span-2" id="lg-q" placeholder="摘要・購入先で検索" style="min-width:180px;">
+        <label style="font-size:var(--text-sm);"><input type="checkbox" id="lg-void"> 取消も表示</label>
+        <button class="btn btn-outline" id="lg-csv" type="button">CSV</button>
       </div>
-    </div>
+      <div class="acct-summary" id="lg-summary"></div>
+      <div class="acct-table-wrap">
+        <table class="acct-table">
+          <thead><tr><th>日付</th><th>内容</th><th class="num">収入</th><th class="num">支出</th><th>口座・立替</th><th>申請・承認</th><th></th></tr></thead>
+          <tbody id="lg-tbody"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <!-- 期間選択 -->
-    <div class="fade-in fade-in-1 mb-4" style="display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;">
-      <div class="period-mode-btns">
-        <button class="period-mode-btn active" data-mode="month">月別</button>
-        <button class="period-mode-btn"        data-mode="year">年別</button>
-        <button class="period-mode-btn"        data-mode="all">全期間</button>
+    <!-- ═════ 立替の一覧（v2.00 §20: 現金は「現金の受け渡し」の QR で返す） ═════ -->
+    <section class="acct-panel" data-panel="reimb" hidden>
+      <details class="acct-about">
+        <summary>この画面について</summary>
+        <div class="acct-about__body">
+          <p>承認済みで、まだ返していない立替です。<b>現金で返すときは「現金で渡す」</b>を押し、現金の受け渡しの QR で渡してください（本人が受け取りを記録し、自動で精算済みになります）。
+          振込などで返したときだけ「振込で返した」を押し、支払った口座と精算日を入れます（受け取った本人の記録は残りません）。ご自身の立替は別の会計管理者が扱います。</p>
+        </div>
+      </details>
+      <div class="acct-kpis" id="rb-kpis"></div>
+      <div class="acct-table-wrap">
+        <table class="acct-table">
+          <thead><tr><th>立て替えた人</th><th>日付</th><th>内容</th><th class="num">金額</th><th>レシート</th><th></th></tr></thead>
+          <tbody id="rb-tbody"></tbody>
+        </table>
       </div>
-      <div class="period-nav" id="period-nav">
-        <button class="period-nav__btn" id="btn-period-prev">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="14" height="14">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/>
-          </svg>
-        </button>
-        <span class="period-nav__label" id="period-label">—</span>
-        <button class="period-nav__btn" id="btn-period-next">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" width="14" height="14">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-          </svg>
-        </button>
-      </div>
-    </div>
+    </section>
 
-    <!-- 集計サマリー -->
-    <div class="summary-row fade-in fade-in-2">
-      <div class="summary-card">
-        <p class="summary-card__label">収入合計</p>
-        <p class="summary-card__value income" id="total-income">¥0</p>
+    <!-- ═════ 月の締め ═════ -->
+    <section class="acct-panel" data-panel="close" hidden>
+      <!-- 今の並び（確かめる数字・入力2つ・ルールの文）を残し、行ごとの印・押す前の理由・差額の色を足す（v2.00 M5 Q12） -->
+      <div class="acct-section">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">MONTHLY CLOSING</p>
+          <h2 class="acct-section__title">月を締める</h2>
+        </div>
+        <div class="acct-close-box">
+          <label class="form-group"><span class="form-label">締める月 <small class="acct-sub" style="display:inline;" id="cl-month-hint"></small></span>
+            <input type="month" class="form-control" id="cl-month"></label>
+          <div id="cl-preview"></div>
+          <label class="form-group"><span class="form-label">数えた現金の額（円）</span>
+            <input type="number" inputmode="numeric" min="0" class="form-control" id="cl-cash" placeholder="手元の現金を数えた額"></label>
+          <div class="acct-diff-line" id="cl-diff-line"><span>数えた現金との差額</span><b id="cl-diff">入力すると出ます</b></div>
+          <label class="form-group"><span class="form-label">メモ（任意）</span>
+            <input type="text" class="form-control" id="cl-notes" maxlength="200" placeholder="差額があるときは理由を"></label>
+          <div class="acct-block" id="cl-block" hidden></div>
+          <div><button class="btn btn-gold" id="btn-close-month" type="button">この月を締める</button></div>
+          <p class="form-hint">締めた月の日付の記録は、承認・取消・変更ができなくなります。誤りは開いている月に「訂正」として登録します。
+            締めの解除は団長・GM だけができます。</p>
+        </div>
       </div>
-      <div class="summary-card">
-        <p class="summary-card__label">支出合計</p>
-        <p class="summary-card__value expense" id="total-expense">¥0</p>
-      </div>
-      <div class="summary-card">
-        <p class="summary-card__label">残高</p>
-        <p class="summary-card__value balance" id="total-balance">¥0</p>
-      </div>
-    </div>
 
-    <!-- フィルタツールバー -->
-    <div class="toolbar fade-in fade-in-3">
-      <select id="filter-type" class="form-control" style="max-width:140px;">
-        <option value="">収支すべて</option>
-        <option value="income">収入のみ</option>
-        <option value="expense">支出のみ</option>
-      </select>
-      <select id="filter-category" class="form-control" style="max-width:180px;">
-        <option value="">すべてのカテゴリ</option>
-        <option value="団費">団費</option>
-        <option value="楽譜代">楽譜代</option>
-        <option value="演奏会費">演奏会費</option>
-        <option value="楽器費">楽器費</option>
-        <option value="会場費">会場費</option>
-        <option value="その他">その他</option>
-      </select>
-      <input type="text" id="filter-keyword" class="form-control" placeholder="摘要・購入先で検索…" style="flex:1;min-width:160px;">
-      <span id="filtered-count" style="font-size:var(--text-xs);color:var(--gray-500);white-space:nowrap;"></span>
-    </div>
+      <div class="acct-section">
+        <div class="acct-section__head">
+          <p class="page-header__eyebrow">HISTORY</p>
+          <h2 class="acct-section__title">締めの履歴</h2>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>月</th><th>状態</th><th class="num">帳簿の現金</th><th class="num">数えた現金</th><th class="num">差額</th><th>締めた日時</th><th>メモ・解除の理由</th><th></th></tr></thead>
+            <tbody id="cl-tbody"></tbody>
+          </table>
+        </div>
+        <details class="acct-more" id="cl-older-wrap" hidden style="margin-top:var(--space-2);">
+          <summary>それより前（<span id="cl-older-n">0</span>件）</summary>
+          <div class="acct-table-wrap">
+            <table class="acct-table">
+              <thead><tr><th>月</th><th>状態</th><th class="num">帳簿の現金</th><th class="num">数えた現金</th><th class="num">差額</th><th>締めた日時</th><th>メモ・解除の理由</th><th></th></tr></thead>
+              <tbody id="cl-older"></tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
 
-    <!-- テーブル -->
-    <div class="fade-in fade-in-3 ledger-table-wrap">
-      <table class="table">
-        <thead>
-          <tr>
-            <th>日付</th>
-            <th class="ledger-col-hide">カテゴリ</th>
-            <th>摘要 / 購入先</th>
-            <th style="text-align:right;">収入</th>
-            <th style="text-align:right;">支出</th>
-            <th style="width:72px;"></th>
-          </tr>
-        </thead>
-        <tbody id="ledger-tbody">
-          <tr><td colspan="6" style="text-align:center;padding:var(--space-10);">
-            <div class="loading-spinner" style="margin:0 auto var(--space-3);"></div>
-            <p style="font-size:var(--text-sm);color:var(--gray-500);">データを読み込み中…</p>
-          </td></tr>
-        </tbody>
-      </table>
-    </div>
+    <!-- ═════ 設定 ═════ -->
+    <section class="acct-panel" data-panel="settings" hidden>
+      <!-- 見出しは団費管理画面の設定（dues-admin.html「MEMBERSHIP FEE」）と同じ形 -->
+      <details class="acct-more acct-more--section" open>
+        <summary>イベント</summary>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="ev-name" placeholder="イベント名（例：第50回定期演奏会）" maxlength="80">
+          <input type="date" class="form-control" id="ev-start" title="開始日" aria-label="開始日">
+          <input type="date" class="form-control" id="ev-end" title="終了日" aria-label="終了日">
+          <select class="form-control acct-span-2" id="ev-activity" aria-label="対応する活動（本番）" title="この活動からの会計申請に、自動でこのイベントが付きます"></select>
+          <input type="number" class="form-control" id="ev-bi" placeholder="収入の予算" min="0" style="width:130px;">
+          <input type="number" class="form-control" id="ev-be" placeholder="支出の予算" min="0" style="width:130px;">
+          <button class="btn btn-gold acct-span-2" id="btn-ev-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>イベント</th><th>期間</th><th>対応する活動（本番）</th><th class="num">収入（予算）</th><th class="num">支出（予算）</th><th>状態</th><th></th></tr></thead>
+            <tbody id="ev-tbody"></tbody>
+          </table>
+        </div>
+        <p class="form-hint" style="margin-top:var(--space-2);">イベントが会計申請に自動で付くのは、次のときだけです（どちらも申請するときに変えられます）。<br>
+          ・活動登録から: 「対応する活動」に選んだ活動（演奏会の本番など。1つのイベントに1つ）からの申請。普段の練習の費用には付きません<br>
+          ・楽譜管理から: 今日が期間に入っている使用中のイベントが1つだけのとき（期間が空のイベントは対象外）<br>
+          「終了にする」を押したイベントは、自動では付きません。</p>
+      </details>
+
+      <details class="acct-more acct-more--section">
+        <summary>カテゴリ</summary>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="cat-name" placeholder="カテゴリ名" maxlength="40">
+          <select class="form-control" id="cat-type"><option value="expense">支出</option><option value="income">収入</option><option value="both">収入・支出</option></select>
+          <label style="font-size:var(--text-sm);"><input type="checkbox" id="cat-receipt" checked> 領収書が必要</label>
+          <button class="btn btn-gold acct-span-2" id="btn-cat-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>カテゴリ</th><th>収支</th><th>領収書</th><th>状態</th><th></th></tr></thead>
+            <tbody id="cat-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="acct-more acct-more--section">
+        <summary>口座</summary>
+        <div class="acct-toolbar">
+          <input class="form-control acct-span-2" id="acc-name" placeholder="口座名（口座番号は入れないでください）" maxlength="40">
+          <select class="form-control" id="acc-kind"><option value="bank">銀行口座</option><option value="cash">現金</option></select>
+          <button class="btn btn-gold" id="btn-acc-add" type="button">追加</button>
+        </div>
+        <div class="acct-table-wrap">
+          <table class="acct-table">
+            <thead><tr><th>口座</th><th>種類</th><th class="num">今の残高</th><th>状態</th><th></th></tr></thead>
+            <tbody id="acc-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
 
   </main>
 </div>
 
-<!-- ── 仕訳追加モーダル ── -->
-<div class="modal-overlay" id="modal-add">
-  <div class="modal">
+<!-- 振込で返した立替を精算済みにする（v2.00 M5 Q7） -->
+<div class="modal-overlay" id="modal-settle">
+  <div class="modal" style="max-width:440px;">
     <div class="modal__header">
-      <h2 class="modal__title">仕訳を追加</h2>
-      <button class="modal__close" onclick="closeModal('modal-add')">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-      </button>
+      <h2 class="modal__title">振込で返した</h2>
+      <button class="modal__close" type="button" onclick="closeModal('modal-settle')">&times;</button>
     </div>
     <div class="modal__body">
-      <div class="form-grid-2">
-        <div class="form-group">
-          <label class="form-label">日付 <span class="required">*</span></label>
-          <input type="date" id="add-date" class="form-control">
-        </div>
-        <div class="form-group">
-          <label class="form-label">収支区分 <span class="required">*</span></label>
-          <select id="add-type" class="form-control">
-            <option value="income">収入</option>
-            <option value="expense">支出</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-grid-2">
-        <div class="form-group">
-          <label class="form-label">カテゴリ <span class="required">*</span></label>
-          <select id="add-category" class="form-control">
-            <option value="団費">団費</option>
-            <option value="楽譜代">楽譜代</option>
-            <option value="演奏会費">演奏会費</option>
-            <option value="楽器費">楽器費</option>
-            <option value="会場費">会場費</option>
-            <option value="その他">その他</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">金額（円）<span class="required">*</span></label>
-          <input type="number" id="add-amount" class="form-control" placeholder="0" min="0">
-        </div>
-      </div>
-      <div class="form-group">
-        <label class="form-label">摘要 <span class="required">*</span></label>
-        <input type="text" id="add-description" class="form-control" placeholder="例：4月分団費 20名分">
-      </div>
-      <div class="form-group">
-        <label class="form-label">購入先</label>
-        <input type="text" id="add-vendor" class="form-control" placeholder="例：ヤマハミュージック、Amazon など">
+      <p id="st-what" style="font-weight:700;color:var(--navy-800);"></p>
+      <label class="form-group"><span class="form-label">支払った口座</span><select class="form-control" id="rb-account"></select></label>
+      <label class="form-group"><span class="form-label">精算日（返した日）</span><input type="date" class="form-control" id="rb-date"></label>
+      <p class="form-hint">現金で渡すときは、ここではなく「現金で渡す」から QR で渡してください。ここで記録すると、受け取った本人の記録は残りません。</p>
+      <div class="flex gap-2" style="justify-content:flex-end;flex-wrap:wrap;">
+        <button class="btn btn-outline" type="button" onclick="closeModal('modal-settle')">やめる</button>
+        <button class="btn btn-gold" type="button" id="btn-settle">精算済みにする</button>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- 申請を直す（承認待ち） -->
+<div class="modal-overlay" id="modal-edit">
+  <div class="modal acct-request-modal">
+    <div class="modal__header">
+      <h2 class="modal__title">申請を直す</h2>
+      <button class="modal__close" type="button" onclick="closeModal('modal-edit')">&times;</button>
+    </div>
+    <div class="modal__body">
+      <p class="form-hint" id="edit-hint"></p>
+      <div id="edit-row"></div>
+    </div>
     <div class="modal__footer">
-      <button class="btn btn-outline" onclick="closeModal('modal-add')">キャンセル</button>
-      <button class="btn btn-gold" id="btn-save-entry">保存する</button>
+      <button class="btn btn-outline" type="button" onclick="closeModal('modal-edit')">キャンセル</button>
+      <button class="btn btn-gold" type="button" id="btn-edit-save">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 訂正（承認済み） -->
+<div class="modal-overlay" id="modal-correct">
+  <div class="modal acct-request-modal">
+    <div class="modal__header">
+      <h2 class="modal__title">記録を訂正する</h2>
+      <button class="modal__close" type="button" onclick="closeModal('modal-correct')">&times;</button>
+    </div>
+    <div class="modal__body">
+      <div class="acct-orig" id="cr-orig"></div>
+      <p class="form-label">どのように直しますか</p>
+      <div class="acct-choice">
+        <label class="acct-choice__item"><input type="radio" name="cr-kind" value="amount" checked>
+          <span class="acct-choice__card"><strong>金額を直す</strong><span>正しい金額を入れると、差額だけを記録します</span></span></label>
+        <label class="acct-choice__item"><input type="radio" name="cr-kind" value="cancel">
+          <span class="acct-choice__card"><strong>全額を取り消す</strong><span>記録そのものが誤りだったとき</span></span></label>
+        <label class="acct-choice__item"><input type="radio" name="cr-kind" value="replace">
+          <span class="acct-choice__card"><strong>内容を直して入れ直す</strong><span>カテゴリ・口座・摘要などの誤り。打ち消しと正しい記録の2行になります</span></span></label>
+      </div>
+      <div id="cr-amount-box" class="form-group">
+        <label class="form-label" for="cr-amount">正しい金額（円）</label>
+        <input type="number" inputmode="numeric" min="0" class="form-control" id="cr-amount">
+      </div>
+      <div id="cr-replace-box" hidden>
+        <p class="form-label">正しい内容</p>
+        <div id="cr-row"></div>
+      </div>
+      <div class="acct-form-row">
+        <label class="form-group"><span class="form-label">訂正を記録する日</span>
+          <input type="date" class="form-control" id="cr-date"></label>
+        <label class="form-group"><span class="form-label">訂正の理由 <b class="required" style="color:var(--danger);">*</b></span>
+          <input type="text" class="form-control" id="cr-reason" maxlength="200" placeholder="例：請求書の金額を読み間違えていた"></label>
+      </div>
+      <div class="acct-diff" id="cr-preview"></div>
+      <p class="form-hint" style="margin-top:var(--space-3);">元の記録はそのまま残ります。訂正は別の会計管理者が承認すると出納帳に反映されます。</p>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline" type="button" onclick="closeModal('modal-correct')">キャンセル</button>
+      <button class="btn btn-gold" type="button" id="btn-correct-save">訂正を申請</button>
     </div>
   </div>
 </div>
@@ -320,375 +341,1049 @@
 <script src="../js/supabase.js"></script>
 <script src="../js/config.js"></script>
 <script src="../js/common.js"></script>
+<script src="../js/accounting.js"></script>
 <script>
-// ════════════════════════════════════════════════
-//  ★ 設定：Apps Script Webアプリ URL
-//    スプレッドシートの「拡張機能 → Apps Script」でデプロイしたURLに書き換えてください
-// ════════════════════════════════════════════════
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  出納（v2.00）
+//    データは Supabase。書き込みはすべて RPC（acct_*）。権限は DB 側で判定している。
+//    画面の出し分けは canDo('acct_manage')（会計管理者）と canDo('acct_reopen')（団長・GM）。
+//    管理番号（entry_no）は画面には出さず、CSV にだけ出す。
+// ════════════════════════════════════════════════════════════
+const A = Accounting;
+const esc = escHtml;
+const toast = A.toast;
+const MGR = A.isManager();
+// 会計管理から開いたとき（?view=admin）だけ管理のタブを出す。サイドバーの「会計申請」からは申請・自分の申請だけ（v2.00 §20）
+const PARAMS = new URLSearchParams(location.search);
+const ADMIN = MGR && PARAMS.get('view') === 'admin';
+const MEMBER_TABS = ['submit', 'mine'];
+const ME = A.me();
 
+const S = {
+  entries: [],          // acct_entries_view（会計管理者は全件、団員は自分の分）
+  photoCounts: {},      // entry_id → 枚数
+  corr: {},             // 元の記録の id → 訂正の行の配列
+  periods: [],
+  balances: [],
+  eventsAdmin: [],
+  activities: [],       // イベントに結びつける活動の選択肢（会計管理者のみ）
+  members: [],
+  tab: null,
+  lg: { mode: 'month', y: new Date().getFullYear(), m: new Date().getMonth() + 1, fy: A.fiscalYearOf(A.todayStr()) },
+};
 
-// ════════════════════════════════════════════════
-//  デモデータ（GS未接続時のフォールバック）
-// ════════════════════════════════════════════════
-const DEMO_ENTRIES = [
-  { id:'d1', date:'2024-06-01', category:'団費',    description:'6月分団費 20名分', vendor:'',                 amount:100000, type:'income'  },
-  { id:'d2', date:'2024-06-15', category:'演奏会費', description:'定演チラシ印刷代', vendor:'キンコーズ',        amount: 35000, type:'expense' },
-  { id:'d3', date:'2024-05-10', category:'会場費',  description:'5月練習会場費',    vendor:'東大阪市民会館',    amount: 20000, type:'expense' },
-  { id:'d4', date:'2024-05-08', category:'楽器費',  description:'チューナー購入',   vendor:'ヤマハミュージック', amount:  8000, type:'expense' },
-  { id:'d5', date:'2024-05-01', category:'団費',    description:'5月分団費 20名分', vendor:'',                 amount:100000, type:'income'  },
-  { id:'d6', date:'2024-04-10', category:'会場費',  description:'4月練習会場費',    vendor:'東大阪市民会館',    amount: 20000, type:'expense' },
-  { id:'d7', date:'2024-04-05', category:'楽譜代',  description:'定演楽譜購入',     vendor:'全音楽譜出版社',    amount: 45000, type:'expense' },
-  { id:'d8', date:'2024-04-01', category:'団費',    description:'4月分団費 20名分', vendor:'',                 amount:100000, type:'income'  },
-];
+const byId = (id) => document.getElementById(id);
+const findEntry = (id) => S.entries.find((x) => x.id === id);
+// 表のセル（スマホではカード表示になり、data-label が項目名として出る）
+const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+const amountCls = (e) => (e.type === 'income' ? 'amount-income' : e.type === 'expense' ? 'amount-expense' : '');
+const catName = (e) => (e.type === 'transfer' ? '振替' : (e.category_name ?? ''));
+// 承認待ちのまま直せる申請（DB の acct_update_pending と同じ。団費・訂正の行は直せない）
+const EDITABLE_SOURCES = ['manual', 'activity', 'score', 'instrument'];
+const canEditSource = (e) => EDITABLE_SOURCES.includes(e.source_type ?? 'manual');
 
-// ════════════════════════════════════════════════
-//  状態
-// ════════════════════════════════════════════════
-let allEntries = [];
-let periodMode = 'month';
-let periodYear = new Date().getFullYear();
-let periodMonth = new Date().getMonth() + 1;
-
-// ════════════════════════════════════════════════
-//  ユーティリティ
-// ════════════════════════════════════════════════
-function fmt(n) { return '¥' + Number(n).toLocaleString('ja-JP'); }
-
-
-function byDateDesc(a, b) { return b.date.localeCompare(a.date); }
-
-// GS URL が placeholder のままかどうか
-function isGsConfigured() {
-  return GS_URL && !GS_URL.includes('YOUR_SCRIPT_ID');
+// ── 訂正 ──
+//   今の金額 = 元の金額 + 承認済みの訂正（金額・取り消し・打ち消し）
+const CHANGE_KINDS = ['amount', 'cancel', 'reverse'];
+function currentAmount(e) {
+  const list = (S.corr[e.id] ?? []).filter((c) => c.status === 'approved' && CHANGE_KINDS.includes(c.correction_kind));
+  if (e.type === 'transfer') return list.length ? 0 : e.amount;
+  return e.amount + list.reduce((s, c) => s + c.amount, 0);
 }
-
-// ════════════════════════════════════════════════
-//  同期ステータス表示
-// ════════════════════════════════════════════════
-function updateSyncChip(state) {
-  const chip = document.getElementById('sync-status-chip');
-  if (!chip) return;
-  const MAP = {
-    none: ['wait', '未接続'],
-    wait: ['wait', '同期中…'],
-    ok:   ['ok',   '同期済み'],
-    err:  ['err',  '接続エラー'],
-  };
-  const [cls, label] = MAP[state] ?? MAP.none;
-  chip.className = `sync-status ${cls}`;
-  chip.innerHTML = `<span class="sync-dot"></span> ${label}`;
-}
-
-// ════════════════════════════════════════════════
-//  スプレッドシートとの通信
-// ════════════════════════════════════════════════
-
-/** GS から全件取得 */
-async function fetchFromGS(showResult = false) {
-  if (!isGsConfigured()) {
-    allEntries = [...DEMO_ENTRIES].sort(byDateDesc);   // 未設定時のみデモ（既存どおり）
-    updateSyncChip('none');
-    renderTable();
-    return;
+function correctionNote(e) {
+  if (e.source_type === 'correction') {
+    const kind = A.CORRECTION_LABEL[e.correction_kind] ?? '訂正';
+    let flow = '';
+    if (e.correction_kind === 'amount') {
+      const orig = findEntry(e.corrects_entry_id);
+      const before = orig ? currentAmount(orig) - (e.status === 'approved' ? e.amount : 0) : e.corrects_amount;
+      flow = `　${A.yen(before)} → ${A.yen(before + e.amount)}（差額 ${A.yen(e.amount)}）`;
+    }
+    return `<span class="acct-corr-note"><span class="badge badge-corr">${esc(kind)}</span>
+      元の記録: ${esc(e.corrects_entry_date ?? '')} ${esc(e.corrects_description ?? e.source_label ?? '')}（${esc(A.yen(e.corrects_amount))}）${esc(flow)}
+      <br>理由: ${esc(e.correction_reason ?? '')}</span>`;
   }
+  const list = S.corr[e.id] ?? [];
+  if (!list.length) return '';
+  const pending = list.some((c) => c.status === 'pending');
+  const approved = list.some((c) => c.status === 'approved');
+  const parts = [];
+  if (approved) parts.push(`訂正あり → 今の金額 <strong>${esc(A.yen(currentAmount(e)))}</strong>`);
+  if (pending) parts.push('承認待ちの訂正あり');
+  return `<span class="acct-corr-note"><span class="badge badge-corr">訂正</span> ${parts.join('　／　')}</span>`;
+}
 
-  setBtnRefreshSpinning(true);
-  updateSyncChip('wait');
-
-  const json = await Net.gas(GS_URL);
-  setBtnRefreshSpinning(false);
-
-  if (!json.ok || !Array.isArray(json.data)) {
-    console.warn('[HighasuiDX] GS取得エラー:', json.error);
-    updateSyncChip('err');
-    // ★ 変更：失敗時にデモデータへ差し替えない
-    if (allEntries.length === 0) renderLoadError();   // 初回失敗：エラー表示
-    else renderTable();                               // 更新失敗：既存データを維持
-    showToast('スプレッドシートへの接続に失敗しました', 'error');
-    return;
+const photoCell = (e) => {
+  const n = S.photoCounts[e.id] ?? 0;
+  if (e.type === 'transfer') return '—';
+  if (n) return `<button class="acct-photo-btn" type="button" data-photos="${esc(e.id)}">写真 ${n}枚</button>`;
+  if (e.source_type === 'correction') return '<span class="acct-sub">（訂正）</span>';
+  return e.receipt_missing_reason
+    ? `<span class="acct-sub">なし（${esc(e.receipt_missing_reason)}）</span>`
+    : '<span class="acct-sub">なし</span>';
+};
+const fundingText = (e) => {
+  if (e.type === 'transfer') return `${esc(e.account_name ?? '')} → ${esc(e.to_account_name ?? '')}`;
+  if (e.funding === 'advance') {
+    const via = e.reimb_paid_via === 'qr' ? `・QR で本人が受け取り（渡した人: ${esc(e.settled_by_name ?? '')}）` : e.reimb_paid_via === 'manual' ? '・手入力' : '';
+    return `立替: ${esc(e.payer_name ?? '')} ${A.reimbBadge(e.reimb_status)}`
+      + (e.reimb_status === 'settled' ? `<span class="acct-sub">${esc(e.settled_date)} ${esc(e.settled_account_name ?? '')}から精算${via}</span>` : '');
   }
+  return esc(e.account_name ?? '（未指定）');
+};
+const contentCell = (e) => `
+  <strong>${esc(e.description)}</strong>
+  <span class="acct-sub">${esc(catName(e))}${e.vendor ? ` ／ ${esc(e.vendor)}` : ''}${e.event_name ? ` ／ 🎵 ${esc(e.event_name)}` : ''}${
+    e.source_type && !['manual', 'correction'].includes(e.source_type) ? ` ／ ${esc(A.SOURCE_LABEL[e.source_type] ?? e.source_type)}: ${esc(e.source_label ?? '')}` : ''}</span>
+  ${e.source_type === 'dues' && MGR ? `<button class="acct-photo-btn" type="button" data-dues="${esc(e.id)}">内訳（誰の・いつの分）</button>` : ''}
+  ${correctionNote(e)}`;
 
-  allEntries = json.data.sort(byDateDesc);
-  updateSyncChip('ok');
-  if (showResult) showToast(`${allEntries.length}件を読み込みました`, 'success');
-  renderTable();
-}
-
-function renderLoadError() {
-  document.getElementById('ledger-tbody').innerHTML =
-    `<tr><td colspan="6" style="text-align:center;padding:var(--space-10);color:var(--danger);">
-      ⚠ 出納帳を取得できませんでした。通信状況を確認して「更新」を押してください。</td></tr>`;
-  ['total-income','total-expense','total-balance'].forEach(id =>
-    document.getElementById(id).textContent = '—');
-}
-
-/** GS へデータを POST（追加 or 削除）*/
-async function postToGS(body) {
-  if (!isGsConfigured()) return null;
+// ════════════════════════════════════════
+//  読み込み
+// ════════════════════════════════════════
+async function loadAll() {
+  byId('load-error').hidden = true;
   try {
-    const res = await fetch(GS_URL, {
-      method: 'POST',
-      redirect: 'follow',
-      // text/plain で送ることでプリフライトを回避
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error ?? '書き込み失敗');
-    return json;
-  } catch (err) {
-    console.warn('[HighasuiDX] GS POST エラー:', err.message);
-    return null;
-  }
-}
-
-// ════════════════════════════════════════════════
-//  UI ヘルパー
-// ════════════════════════════════════════════════
-function setBtnRefreshSpinning(on) {
-  const btn = document.getElementById('btn-refresh');
-  if (!btn) return;
-  btn.classList.toggle('spinning', on);
-  btn.disabled = on;
-}
-
-// ════════════════════════════════════════════════
-//  期間制御
-// ════════════════════════════════════════════════
-function updatePeriodLabel() {
-  const label = document.getElementById('period-label');
-  const nav   = document.getElementById('period-nav');
-  if (!label) return;
-  if (periodMode === 'all') { nav.style.display = 'none'; return; }
-  nav.style.display = 'flex';
-  label.textContent = periodMode === 'month'
-    ? `${periodYear}年${periodMonth}月`
-    : `${periodYear}年`;
-}
-
-function movePeriod(dir) {
-  if (periodMode === 'month') {
-    periodMonth += dir;
-    if (periodMonth > 12) { periodMonth = 1; periodYear++; }
-    if (periodMonth < 1)  { periodMonth = 12; periodYear--; }
-  } else {
-    periodYear += dir;
-  }
-  updatePeriodLabel();
-  renderTable();
-}
-
-function inPeriod(entry) {
-  if (periodMode === 'all') return true;
-  const [y, m] = entry.date.split('-').map(Number);
-  if (periodMode === 'year')  return y === periodYear;
-  if (periodMode === 'month') return y === periodYear && m === periodMonth;
-  return true;
-}
-
-// ════════════════════════════════════════════════
-//  フィルタリング・サマリー・テーブル描画
-// ════════════════════════════════════════════════
-function getFiltered() {
-  const type = document.getElementById('filter-type')?.value ?? '';
-  const cat  = document.getElementById('filter-category')?.value ?? '';
-  const kw   = (document.getElementById('filter-keyword')?.value ?? '').toLowerCase();
-
-  return allEntries.filter(e => {
-    if (!inPeriod(e))                       return false;
-    if (type && e.type !== type)            return false;
-    if (cat  && e.category !== cat)         return false;
-    if (kw) {
-      const haystack = `${e.description} ${e.vendor ?? ''}`.toLowerCase();
-      if (!haystack.includes(kw))           return false;
+    await A.loadMasters(true);
+    const qs = [
+      _sb.from('acct_entries_view').select('*').order('entry_date', { ascending: false }).order('created_at', { ascending: false }),
+      _sb.from('acct_entry_attachment_counts').select('entry_id,photo_count'),
+    ];
+    if (MGR) {
+      qs.push(_sb.from('acct_periods').select('*').order('month', { ascending: false }));
+      qs.push(_sb.rpc('acct_balances_as_of', { p_date: A.todayStr() }));
+      qs.push(_sb.from('acct_events_admin').select('*').order('start_date', { ascending: false, nullsFirst: false }));
+      qs.push(_sb.from('activities').select('id,activity_date,title,activity_type,is_cancelled').order('activity_date', { ascending: false }).limit(500));
     }
-    return true;
-  });
-}
-
-function updateSummary(entries) {
-  const income  = entries.filter(e => e.type === 'income') .reduce((s, e) => s + e.amount, 0);
-  const expense = entries.filter(e => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
-  const bal     = income - expense;
-
-  document.getElementById('total-income').textContent  = fmt(income);
-  document.getElementById('total-expense').textContent = fmt(expense);
-  const balEl = document.getElementById('total-balance');
-  balEl.textContent = fmt(bal);
-  balEl.className   = `summary-card__value ${bal >= 0 ? 'balance' : 'expense'}`;
-}
-
-function renderTable() {
-  updatePeriodLabel();
-  const filtered = getFiltered();
-  updateSummary(filtered);
-
-  const cntEl = document.getElementById('filtered-count');
-  if (cntEl) cntEl.textContent = `${filtered.length}件`;
-
-  const tbody = document.getElementById('ledger-tbody');
-  if (!tbody) return;
-
-  if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:var(--space-10);color:var(--gray-500);">
-      ${allEntries.length === 0 ? '更新ボタンを押してデータを取得してください。' : '該当する仕訳がありません'}
-    </td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = filtered.map(e => `
-    <tr>
-      <td style="white-space:nowrap;font-size:var(--text-sm);">${escHtml(e.date)}</td>
-      <td class="ledger-col-hide"><span class="badge badge-navy">${escHtml(e.category)}</span></td>
-      <td>
-        <span style="color:var(--gray-800);">${escHtml(e.description)}</span>
-        ${e.vendor ? `<span class="desc-vendor ledger-col-hide">📍 ${escHtml(e.vendor)}</span>` : ''}
-        ${e.vendor ? `<span class="desc-vendor" style="display:none;" aria-hidden="true"></span>` : ''}
-      </td>
-      <td class="amount-cell income">${e.type === 'income'  ? fmt(e.amount) : ''}</td>
-      <td class="amount-cell expense">${e.type === 'expense' ? fmt(e.amount) : ''}</td>
-      <td>
-        <button class="btn btn-sm btn-outline"
-          style="color:var(--danger);border-color:var(--danger);"
-          onclick="deleteEntry('${escHtml(String(e.id))}')">削除</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-// ════════════════════════════════════════════════
-//  CRUD
-// ════════════════════════════════════════════════
-
-/** 削除：ローカル + GS */
-async function deleteEntry(id) {
-  if (!confirm('この仕訳を削除しますか？')) return;
-
-  // GS から削除
-  if (isGsConfigured()) {
-    const result = await postToGS({ action: 'delete', id });
-    if (result === null) {
-      showToast('スプレッドシートからの削除に失敗しました', 'error');
-      return; // GS削除が失敗した場合はローカルも変えない
-    }
-    showToast('削除しました', 'success');
-  } else {
-    showToast('削除しました（ローカルのみ）', 'success');
-  }
-
-  // ローカルから除去
-  allEntries = allEntries.filter(e => String(e.id) !== String(id));
-  renderTable();
-}
-
-/** CSV ダウンロード */
-function downloadCSV() {
-  const filtered = getFiltered();
-  const rows = [['日付', 'カテゴリ', '摘要', '購入先', '収入', '支出']];
-  filtered.forEach(e => rows.push([
-    e.date, e.category, e.description, e.vendor ?? '',
-    e.type === 'income'  ? e.amount : '',
-    e.type === 'expense' ? e.amount : '',
-  ]));
-  const csv = rows.map(r => r.join(',')).join('\n');
-  const a = document.createElement('a');
-  a.href = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent(csv);
-  const period = periodMode === 'all' ? '全期間'
-    : periodMode === 'year'  ? `${periodYear}年`
-    : `${periodYear}年${String(periodMonth).padStart(2,'0')}月`;
-  a.download = `出納帳_${period}.csv`;
-  a.click();
-}
-
-// ════════════════════════════════════════════════
-//  初期化
-// ════════════════════════════════════════════════
-document.addEventListener('DOMContentLoaded', async () => {
-
-  // 今日の日付をデフォルトに
-  document.getElementById('add-date').valueAsDate = new Date();
-
-  // 更新ボタン
-  document.getElementById('btn-refresh').addEventListener('click', () => fetchFromGS(true));
-
-  // CSV
-  document.getElementById('btn-csv').addEventListener('click', downloadCSV);
-
-  // 仕訳追加モーダルを開くボタン
-  document.getElementById('btn-open-add').addEventListener('click', () => openModal('modal-add'));
-
-  // 期間モード切替
-  document.querySelectorAll('.period-mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.period-mode-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      periodMode = btn.dataset.mode;
-      updatePeriodLabel();
-      renderTable();
-    });
-  });
-
-  document.getElementById('btn-period-prev').addEventListener('click', () => movePeriod(-1));
-  document.getElementById('btn-period-next').addEventListener('click', () => movePeriod(+1));
-
-  // フィルター
-  ['filter-type', 'filter-category'].forEach(id =>
-    document.getElementById(id)?.addEventListener('change', renderTable));
-  document.getElementById('filter-keyword')?.addEventListener('input', renderTable);
-
-  // 仕訳保存
-  document.getElementById('btn-save-entry').addEventListener('click', async () => {
-    const date   = document.getElementById('add-date').value;
-    const type   = document.getElementById('add-type').value;
-    const cat    = document.getElementById('add-category').value;
-    const amount = parseInt(document.getElementById('add-amount').value);
-    const desc   = document.getElementById('add-description').value.trim();
-    const vendor = document.getElementById('add-vendor').value.trim();
-
-    if (!date || !cat || !desc || isNaN(amount) || amount <= 0) {
-      showToast('すべての必須項目を入力してください', 'error');
-      return;
-    }
-
-    const btn = document.getElementById('btn-save-entry');
-    btn.disabled = true;
-    btn.textContent = '保存中…';
-
-    const tempId = `local_${Date.now()}`;
-    const entry  = { id: tempId, date, type, category: cat, amount, description: desc, vendor };
-
-    if (isGsConfigured()) {
-      const result = await postToGS({ date, type, category: cat, amount, description: desc, vendor });
-      if (!result) {
-        showToast('保存できませんでした。通信状況を確認し、「更新」で登録済みでないかを確かめてから再度お試しください。', 'error');
-        btn.disabled = false;
-        btn.textContent = '保存する';
-        return;
+    const res = await Promise.all(qs);
+    const err = res.find((r) => r.error)?.error;
+    if (err) throw err;
+    S.entries = res[0].data ?? [];
+    S.photoCounts = Object.fromEntries((res[1].data ?? []).map((r) => [r.entry_id, r.photo_count]));
+    S.corr = {};
+    for (const e of S.entries) if (e.corrects_entry_id) (S.corr[e.corrects_entry_id] ??= []).push(e);
+    if (MGR) {
+      S.periods = res[2].data ?? [];
+      S.balances = res[3].data ?? [];
+      S.eventsAdmin = res[4].data ?? [];
+      S.activities = res[5].data ?? [];
+      // 新しい順500件より古い活動に結びついているイベントがあれば、その活動も読み足す（選択肢から消えないように）
+      const missing = S.eventsAdmin.map((e) => e.activity_id).filter((id) => id && !S.activities.some((a) => a.id === id));
+      if (missing.length) {
+        const more = await _sb.from('activities').select('id,activity_date,title,activity_type,is_cancelled').in('id', missing);
+        if (more.error) throw more.error;
+        S.activities = S.activities.concat(more.data ?? []);
       }
-      entry.id = result.id ?? tempId;
-      showToast('スプレッドシートに保存しました', 'success');
-    } else {
-      showToast('仕訳を追加しました（ローカルのみ）', 'success');
+      if (!S.members.length) S.members = await A.loadMembers();
     }
+  } catch (e) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（「更新」でもう一度読み込みます）`;
+    throw e;
+  }
+  renderCounts();
+  renderTab();
+  refreshSidebarCounts(true);
+}
 
-    allEntries = [entry, ...allEntries].sort(byDateDesc);
-    closeModal('modal-add');
-    renderTable();
+function renderCounts() {
+  const set = (id, n) => { const el = byId(id); el.hidden = !n; el.textContent = n; };
+  set('cnt-mine', S.entries.filter((e) => e.created_by === ME && e.status === 'pending').length);
+  if (MGR) {
+    set('cnt-pending', S.entries.filter((e) => e.status === 'pending').length);
+    set('cnt-reimb', S.entries.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled').length);
+  }
+}
 
-    btn.disabled = false;
-    btn.textContent = '保存する';
-    document.getElementById('add-amount').value = '';
-    document.getElementById('add-description').value = '';
-    document.getElementById('add-vendor').value = '';
-    document.getElementById('add-date').valueAsDate = new Date();
+// ════════════════════════════════════════
+//  タブ
+// ════════════════════════════════════════
+function setTab(tab) {
+  if (ADMIN) { if (MEMBER_TABS.includes(tab) || !tab) tab = 'pending'; }
+  else if (!MEMBER_TABS.includes(tab)) tab = 'submit';
+  S.tab = tab;
+  document.querySelectorAll('.acct-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.acct-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
+  history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`);
+  renderTab();
+  A.revealTab(document.querySelector('.acct-tab.active'));   // 入口から開いたときも選んだタブを見える位置へ
+}
+function renderTab() {
+  ({ submit: () => {}, mine: renderMine, pending: renderPending, ledger: renderLedger,
+     reimb: renderReimb, close: renderClose, settings: renderSettings })[S.tab]?.();
+}
+
+// ════════════════════════════════════════
+//  行を押して選ぶ仕組み（承認待ち・立替精算で共通）
+// ════════════════════════════════════════
+function bindSelectable(tbodyId, onChange) {
+  const tb = byId(tbodyId);
+  tb.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr.acct-selectable');
+    if (!tr || e.target.closest('button, a, input, label, select')) return;
+    const cb = tr.querySelector('input[type="checkbox"]');
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event('change', { bubbles: true }));
   });
+  tb.addEventListener('change', (e) => {
+    if (!e.target.matches('input[type="checkbox"]')) return;
+    const tr = e.target.closest('tr');
+    tr?.classList.toggle('is-selected', e.target.checked);
+    // 入れ直しの2行（打ち消しと正しい内容）は一緒に選ぶ（DB でも片方だけは承認できない）
+    const batch = tr?.dataset.batch;
+    if (batch) {
+      tb.querySelectorAll(`tr[data-batch="${CSS.escape(batch)}"] input[type="checkbox"]`).forEach((cb) => {
+        cb.checked = e.target.checked;
+        cb.closest('tr').classList.toggle('is-selected', e.target.checked);
+      });
+    }
+    onChange();
+  });
+}
+const pickCell = (value, why) => why
+  ? `<td class="acct-pick-cell"><span class="acct-pick--off">${esc(why)}</span></td>`
+  : `<td class="acct-pick-cell"><label class="acct-pick"><input type="checkbox" value="${esc(value)}"><span class="acct-pick__box" aria-hidden="true"></span><span class="sr-only">選ぶ</span></label></td>`;
+function selectedIds(tbodyId) {
+  return Array.from(byId(tbodyId).querySelectorAll('input[type="checkbox"]:checked')).map((c) => c.value);
+}
+// 合計は収入・支出・振替を分けて出す（足し合わせた額には意味が無いので）。例: 「収入 ¥5,000 ／ 支出 ¥3,000」
+function typeTotalsText(rows) {
+  const sum = { income: 0, expense: 0, transfer: 0 };
+  for (const r of rows) if (r && sum[r.type] != null) sum[r.type] += Number(r.amount) || 0;
+  const parts = ['income', 'expense', 'transfer'].filter((t) => sum[t]).map((t) => `${A.TYPE_LABEL[t]} ${A.yen(sum[t])}`);
+  return parts.length ? parts.join(' ／ ') : '¥0';
+}
+function updateSelectBar(tbodyId, countId, totalId, btnId) {
+  const ids = selectedIds(tbodyId);
+  byId(countId).textContent = ids.length;
+  byId(totalId).textContent = typeTotalsText(ids.map(findEntry));
+  byId(btnId).disabled = ids.length === 0;
+}
 
-  // 期間ラベル初期表示
-  updatePeriodLabel();
+// ════════════════════════════════════════
+//  申請する（まとめ入力・下書き）
+// ════════════════════════════════════════
+const DRAFT_KEY = `acct_draft_v1_${ME}`;
+let editors = [];
 
-  // データ読み込み
-  await fetchFromGS();
+function addRow(defaults) {
+  const ed = A.createRowEditor({
+    defaults, allowTransfer: MGR, allowPayer: MGR, members: S.members,
+    removable: true,
+    onChange: () => { updateSum(); saveDraft(); },
+    onRemove: () => {
+      if (editors.length === 1) { ed.setData({}); ed.clearFiles(); updateSum(); saveDraft(); return; }
+      editors = editors.filter((x) => x !== ed); ed.el.remove(); numberRows(); updateSum(); saveDraft();
+    },
+  });
+  editors.push(ed);
+  byId('rows').appendChild(ed.el);
+  numberRows(); updateSum();
+  return ed;
+}
+function numberRows() { editors.forEach((ed, i) => ed.setNo(editors.length > 1 ? i + 1 : 0)); }
+function updateSum() {
+  const datas = editors.map((ed) => ed.getData());
+  const filled = datas.filter((d) => d.amount > 0 || d.description);
+  byId('sum-count').textContent = filled.length;
+  byId('sum-total').textContent = typeTotalsText(filled);
+}
+function saveDraft() {
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ saved_at: Date.now(), rows: editors.map((ed) => ed.getData()) })); } catch {}
+}
+function restoreDraft() {
+  let list = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    // 7日を過ぎた下書きは捨てる（ログアウト時にも消える: common.js clearPersonalDrafts）
+    if (saved && Date.now() - (saved.saved_at ?? 0) < 7 * 24 * 3600e3) list = saved.rows;
+    else localStorage.removeItem(DRAFT_KEY);
+  } catch {}
+  list = Array.isArray(list) ? list.filter((d) => d && (d.amount || d.description)) : [];
+  if (!list.length) { addRow(); return; }
+  list.forEach((d) => addRow(d));
+  toast(`入力途中の内容（${list.length}件）を復元しました。写真は復元されないので付け直してください`);
+}
+function resetRows() {
+  editors.forEach((ed) => ed.el.remove()); editors = [];
+  try { localStorage.removeItem(DRAFT_KEY); } catch {}
+  addRow();
+}
+
+async function submitAll() {
+  const rows = editors.map((ed, i) => ({ ed, i, data: ed.getData(), files: ed.getFiles() }))
+    .filter((r) => r.data.amount > 0 || r.data.description || r.files.length);
+  if (!rows.length) { toast('申請する内容を入力してください', 'error'); return; }
+  for (const r of rows) {
+    const msg = r.ed.validate();
+    if (msg) { toast(rows.length > 1 ? `${r.i + 1}件目: ${msg}` : msg, 'error'); r.ed.el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  }
+  if (rows.length > 50) { toast('1回に申請できるのは50件までです', 'error'); return; }
+  const btn = byId('btn-submit');
+  btn.disabled = true; btn.textContent = '送信中…';
+  try {
+    const res = await A.submitRows(rows.map((r) => ({ data: r.data, files: r.files })),
+      { onProgress: (d, t) => { btn.textContent = `写真を送信中… ${d}/${t}`; } });
+    if (res.photoErrors.length) {
+      toast(`${rows.length}件を申請しました。写真${res.photoErrors.length}枚を送れませんでした。「自分の申請」から追加してください（${res.photoErrors[0].message}）`, 'error');
+    } else if (rows.some((r) => r.data.funding === 'advance')) {
+      toast(`${rows.length}件を申請しました。立て替えたお金は、承認されたら練習日に会計から現金で受け取れます（「団費・精算」の画面で会計の QR を読み取ります）`, 'success');
+    } else {
+      toast(`${rows.length}件を申請しました。承認されると出納帳に記録されます`, 'success');
+    }
+    resetRows();
+    await loadAll();
+    setTab('mine');
+  } catch (e) {
+    // 申請の登録で失敗したときは1件も登録されていない（RPC はまとめて元に戻る）
+    toast(A.errMsg(e), 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = 'まとめて申請する';
+  }
+}
+
+// ════════════════════════════════════════
+//  自分の申請
+// ════════════════════════════════════════
+let photoTargetId = null;
+function renderMine() {
+  const f = byId('mine-filter').value;
+  let list = S.entries.filter((e) => e.created_by === ME || e.payer_id === ME);
+  if (f === 'unsettled') list = list.filter((e) => e.reimb_status === 'unsettled');
+  else if (f) list = list.filter((e) => e.status === f);
+  const tb = byId('mine-tbody');
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="6" class="acct-empty">申請はありません</td></tr>'; return; }
+  tb.innerHTML = list.map((e) => {
+    const mine = e.created_by === ME;
+    const pending = e.status === 'pending';
+    const status = `${A.statusBadge(e.status)} ${A.reimbBadge(e.reimb_status)}
+      ${e.status === 'rejected' ? `<span class="acct-sub">理由: ${esc(e.reject_reason ?? '')}</span>` : ''}
+      ${e.status === 'approved' ? `<span class="acct-sub">承認: ${esc(e.approved_by_name ?? '')}</span>` : ''}
+      ${e.status === 'void' ? `<span class="acct-sub">取消: ${esc(e.void_reason ?? '')}</span>` : ''}`;
+    const actions = mine && pending ? `
+      <button class="btn btn-sm btn-outline" type="button" data-addphoto="${esc(e.id)}">写真を追加</button>
+      ${canEditSource(e) ? `<button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>` : ''}
+      <button class="btn btn-sm btn-outline" type="button" data-withdraw="${esc(e.id)}">取り下げ</button>` : '';
+    return `<tr class="${e.status === 'void' ? 'is-void' : ''}">
+      ${td('日付', `${esc(e.entry_date)}<span class="acct-sub">${esc(A.fmtDateTime(e.created_at))} 申請</span>`)}
+      ${td('内容', `${contentCell(e)}${e.funding === 'advance' ? `<span class="acct-sub">立替: ${esc(e.payer_name ?? '')}</span>` : ''}`)}
+      ${td('金額', esc(A.yen(e.amount)), `num ${amountCls(e)}`)}
+      ${td('状態', status)}
+      ${td('レシート', photoCell(e))}
+      ${td('', actions, 'acct-actions')}
+    </tr>`;
+  }).join('');
+}
+
+async function addPhotos(entryId, fileList) {
+  const files = Array.from(fileList ?? []);
+  if (!files.length) return;
+  let ok = 0;
+  for (const file of files) {
+    try { await A.uploadReceipt(entryId, file); ok++; }
+    catch (e) { toast(`${file.name}: ${A.errMsg(e)}`, 'error'); }
+  }
+  if (ok) toast(`写真を${ok}枚追加しました`, 'success');
+  await loadAll();
+}
+
+async function withdraw(id) {
+  if (!confirm('この申請を取り下げますか？')) return;
+  const { error } = await _sb.rpc('acct_withdraw', { p_id: id });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('取り下げました', 'success');
+  await loadAll();
+}
+
+// 申請を直す（承認待ち）
+let editCtx = null;
+function openEdit(entry) {
+  if (entry.source_type === 'correction') { toast('訂正の申請は直せません。却下してから訂正し直してください', 'error'); return; }
+  if (!canEditSource(entry)) { toast('団費の申請は直せません。却下（または取り下げ）してから、団費管理で計上し直してください', 'error'); return; }
+  editCtx = { entry };
+  byId('edit-hint').textContent = entry.created_by === ME ? ''
+    : '他の人の申請を直すと、あなたはこの申請を承認できなくなります（別の会計管理者が承認します）。';
+  const holder = byId('edit-row');
+  holder.innerHTML = '';
+  editCtx.editor = A.createRowEditor({ defaults: entry, allowTransfer: MGR, allowPayer: MGR, members: S.members });
+  holder.appendChild(editCtx.editor.el);
+  openModal('modal-edit');
+}
+async function saveEdit() {
+  const { entry, editor } = editCtx ?? {};
+  if (!editor) return;
+  const msg = editor.validate();
+  if (msg) { toast(msg, 'error'); return; }
+  const btn = byId('btn-edit-save'); btn.disabled = true;
+  try {
+    const { error } = await _sb.rpc('acct_update_pending', { p_id: entry.id, p_entry: editor.getData() });
+    if (error) throw error;
+    for (const file of editor.getFiles()) await A.uploadReceipt(entry.id, file);
+    toast('保存しました', 'success');
+    closeModal('modal-edit');
+    await loadAll();
+  } catch (e) {
+    toast(A.errMsg(e), 'error');
+  } finally { btn.disabled = false; }
+}
+
+// ════════════════════════════════════════
+//  訂正（承認済みの記録）
+// ════════════════════════════════════════
+let corrCtx = null;
+const corrKind = () => document.querySelector('input[name="cr-kind"]:checked')?.value ?? 'amount';
+function openCorrection(entry) {
+  const now = currentAmount(entry);
+  corrCtx = { entry, now };
+  byId('cr-orig').innerHTML = `
+    <div class="acct-orig__label">元の記録</div>
+    <div class="acct-orig__main">${esc(entry.entry_date)}　${esc(entry.description)}　${esc(A.TYPE_LABEL[entry.type])} ${esc(A.yen(entry.amount))}</div>
+    <div class="acct-orig__sub">${esc(catName(entry))}${entry.vendor ? ` ／ ${esc(entry.vendor)}` : ''} ／ ${fundingText(entry)}${entry.event_name ? ` ／ 🎵 ${esc(entry.event_name)}` : ''}</div>
+    ${now !== entry.amount ? `<div class="acct-orig__sub">これまでの訂正を反映した今の金額: <strong>${esc(A.yen(now))}</strong></div>` : ''}`;
+  document.querySelector('input[name="cr-kind"][value="amount"]').checked = true;
+  document.querySelector('input[name="cr-kind"][value="amount"]').disabled = entry.type === 'transfer';
+  if (entry.type === 'transfer') document.querySelector('input[name="cr-kind"][value="cancel"]').checked = true;
+  byId('cr-amount').value = '';
+  byId('cr-date').value = A.todayStr();
+  byId('cr-reason').value = '';
+  const holder = byId('cr-row');
+  holder.innerHTML = '';
+  corrCtx.editor = A.createRowEditor({
+    defaults: { entry_date: A.todayStr(), type: entry.type, category_id: entry.category_id, amount: now > 0 ? now : entry.amount,
+      description: entry.description, vendor: entry.vendor, account_id: entry.account_id ?? entry.settled_account_id,
+      to_account_id: entry.to_account_id, event_id: entry.event_id, funding: 'account', receipt_missing_reason: '訂正のため' },
+    allowTransfer: true, allowPayer: false, onChange: renderCorrPreview,
+  });
+  // 入れ直しは立替を選べない／日付は下の「訂正を記録する日」を使う → 欄を隠す（部品が内部で参照するので消さない）
+  ['funding', 'entry_date'].forEach((f) =>
+    corrCtx.editor.el.querySelector(`[data-f="${f}"]`)?.closest('.acct-f')?.classList.add('acct-force-hide'));
+  holder.appendChild(corrCtx.editor.el);
+  updateCorrKind();
+  openModal('modal-correct');
+}
+function updateCorrKind() {
+  const k = corrKind();
+  byId('cr-amount-box').hidden = k !== 'amount';
+  byId('cr-replace-box').hidden = k !== 'replace';
+  renderCorrPreview();
+}
+function renderCorrPreview() {
+  if (!corrCtx) return;
+  const { entry, now } = corrCtx;
+  const k = corrKind();
+  const T = A.TYPE_LABEL[entry.type];
+  const box = byId('cr-preview');
+  if (k === 'amount') {
+    const v = byId('cr-amount').value;
+    if (v === '') { box.innerHTML = '<div class="acct-diff__label">訂正の内容</div>正しい金額を入力してください'; return; }
+    const diff = Number(v) - now;
+    box.innerHTML = `<div class="acct-diff__label">訂正の内容</div>
+      <div class="acct-diff__flow"><span>${esc(T)} ${esc(A.yen(now))}</span><span class="acct-diff__arrow">→</span><span>${esc(A.yen(Number(v)))}</span></div>
+      <ul class="acct-diff__rows"><li>出納帳に「${esc(T)} ${esc(A.yen(diff))}」（差額）の行を1行追加します</li></ul>`;
+  } else if (k === 'cancel') {
+    box.innerHTML = `<div class="acct-diff__label">訂正の内容</div>
+      <div class="acct-diff__flow"><span>${esc(T)} ${esc(A.yen(now))}</span><span class="acct-diff__arrow">→</span><span>¥0（取り消し）</span></div>
+      <ul class="acct-diff__rows"><li>出納帳に「${esc(T)} ${esc(A.yen(entry.type === 'transfer' ? now : -now))}」${entry.type === 'transfer' ? '（出金元と入金先を入れ替えた振替）' : ''}の打ち消しの行を1行追加します</li></ul>`;
+  } else {
+    const d = corrCtx.editor.getData();
+    const cat = d.type === 'transfer' ? '振替' : (A.categoryById(d.category_id)?.name ?? '（カテゴリ未選択）');
+    box.innerHTML = `<div class="acct-diff__label">訂正の内容</div>
+      <div class="acct-diff__flow"><span>${esc(catName(entry))} ${esc(A.yen(now))}</span><span class="acct-diff__arrow">→</span><span>${esc(cat)} ${esc(A.yen(d.amount || 0))}</span></div>
+      <ul class="acct-diff__rows">
+        <li>打ち消しの行: ${esc(catName(entry))} ${esc(T)} ${esc(A.yen(entry.type === 'transfer' ? now : -now))}</li>
+        <li>正しい内容の行: ${esc(cat)} ${esc(A.TYPE_LABEL[d.type] ?? '')} ${esc(A.yen(d.amount || 0))}「${esc(d.description || '')}」</li>
+      </ul>`;
+  }
+}
+async function saveCorrection() {
+  const { entry, editor } = corrCtx ?? {};
+  if (!entry) return;
+  const k = corrKind();
+  const reason = byId('cr-reason').value.trim();
+  if (!reason) { toast('訂正の理由を入力してください', 'error'); return; }
+  const params = { p_original_id: entry.id, p_kind: k, p_reason: reason, p_date: byId('cr-date').value || null,
+    p_new_amount: null, p_entry: null };
+  if (k === 'amount') {
+    const v = byId('cr-amount').value;
+    if (v === '' || Number(v) < 0) { toast('正しい金額を入力してください', 'error'); return; }
+    params.p_new_amount = Math.round(Number(v));
+  }
+  if (k === 'replace') {
+    const d = { ...editor.getData(), entry_date: params.p_date ?? A.todayStr(), funding: 'account' };
+    if (!d.amount || d.amount <= 0) { toast('正しい内容の金額を入力してください', 'error'); return; }
+    if (!d.description) { toast('正しい内容の摘要を入力してください', 'error'); return; }
+    if (d.type !== 'transfer' && !d.category_id) { toast('正しい内容のカテゴリを選んでください', 'error'); return; }
+    params.p_entry = d;
+  }
+  const btn = byId('btn-correct-save'); btn.disabled = true;
+  try {
+    const { error } = await _sb.rpc('acct_add_correction', params);
+    if (error) throw error;
+    toast('訂正を申請しました（別の会計管理者の承認待ち）', 'success');
+    closeModal('modal-correct');
+    await loadAll();
+  } catch (e) {
+    toast(A.errMsg(e), 'error');
+  } finally { btn.disabled = false; }
+}
+
+// ════════════════════════════════════════
+//  承認待ち（会計管理者）
+// ════════════════════════════════════════
+function cannotApproveReason(e) {
+  if (e.created_by === ME) return 'ご自身の申請';
+  if (e.last_modified_by === ME) return 'ご自身が直した申請';
+  if (e.payer_id === ME) return 'ご自身の立替';
+  if (e.source_type === 'correction') {
+    const orig = findEntry(e.corrects_entry_id);
+    if (orig && [orig.created_by, orig.last_modified_by, orig.payer_id].includes(ME)) return 'ご自身が関わる記録の訂正';
+  }
+  return '';
+}
+function renderPending() {
+  const accSel = byId('pending-account');
+  const cur = accSel.value;
+  accSel.innerHTML = '<option value="">（選ばない）</option>'
+    + A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  // 初期値は「選ばない」（口座を入れ忘れた申請が、黙って現金口座になるのを防ぐ）
+  accSel.value = cur || '';
+  const list = S.entries.filter((e) => e.status === 'pending').sort((a, b) => a.entry_date.localeCompare(b.entry_date));
+  const tb = byId('pending-tbody');
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="8" class="acct-empty">承認待ちの申請はありません</td></tr>';
+  } else {
+    tb.innerHTML = list.map((e) => {
+      const why = cannotApproveReason(e);
+      const pair = e.source_type === 'correction' && e.batch_id
+        && S.entries.filter((x) => x.batch_id === e.batch_id && x.status === 'pending').length > 1;
+      return `<tr class="${why ? '' : 'acct-selectable'}"${pair ? ` data-batch="${esc(e.batch_id)}"` : ''}>
+        ${pickCell(e.id, why)}
+        ${td('日付', `${esc(e.entry_date)}${A.isClosedMonth(e.entry_date) ? '<span class="acct-sub form-error">締め済みの月</span>' : ''}`)}
+        ${td('申請者', `${esc(e.created_by_name ?? '')}<span class="acct-sub">${esc(A.fmtDateTime(e.created_at))}</span>`)}
+        ${td('内容', contentCell(e))}
+        ${td('金額', `${esc(A.TYPE_LABEL[e.type])} ${esc(A.yen(e.amount))}`, `num ${amountCls(e)}`)}
+        ${td('出どころ', fundingText(e))}
+        ${td('レシート', photoCell(e))}
+        ${td('', `${!canEditSource(e) ? '' : `<button class="btn btn-sm btn-outline" type="button" data-edit="${esc(e.id)}">直す</button>`}
+          <button class="btn btn-sm btn-danger" type="button" data-reject="${esc(e.id)}">却下</button>`, 'acct-actions')}
+      </tr>`;
+    }).join('');
+  }
+  byId('pending-all').textContent = 'すべて選ぶ';
+  updateSelectBar('pending-tbody', 'pending-sel-count', 'pending-sel-total', 'btn-approve');
+}
+function togglePendingAll() {
+  const cbs = Array.from(byId('pending-tbody').querySelectorAll('input[type="checkbox"]'));
+  const on = cbs.some((c) => !c.checked);
+  cbs.forEach((c) => { c.checked = on; c.closest('tr').classList.toggle('is-selected', on); });
+  byId('pending-all').textContent = on ? '選択をすべて外す' : 'すべて選ぶ';
+  updateSelectBar('pending-tbody', 'pending-sel-count', 'pending-sel-total', 'btn-approve');
+}
+async function approveSelected() {
+  const ids = selectedIds('pending-tbody');
+  if (!ids.length) { toast('承認する申請を選んでください', 'error'); return; }
+  if (!confirm(`${ids.length}件（${typeTotalsText(ids.map(findEntry))}）を承認しますか？`)) return;
+  const btn = byId('btn-approve'); btn.disabled = true;
+  const { data, error } = await _sb.rpc('acct_approve', { p_ids: ids, p_account_id: byId('pending-account').value || null });
+  btn.disabled = false;
+  if (error) { toast(`承認できませんでした（1件も承認されていません）: ${A.errMsg(error)}`, 'error'); return; }
+  toast(`${data}件を承認しました`, 'success');
+  await loadAll();
+}
+async function reject(id) {
+  const e = findEntry(id);
+  const pair = e?.source_type === 'correction' && e.batch_id
+    && S.entries.filter((x) => x.batch_id === e.batch_id && x.status === 'pending').length > 1;
+  const reason = prompt(`${pair ? '「入れ直し」の2行（打ち消しと正しい内容）をまとめて却下します。\n' : ''}却下の理由を入力してください（申請者に表示されます）`);
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { error } = await _sb.rpc('acct_reject', { p_id: id, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('却下しました', 'success');
+  await loadAll();
+}
+
+// ════════════════════════════════════════
+//  出納帳（会計管理者）
+// ════════════════════════════════════════
+function lgRange() {
+  const L = S.lg;
+  if (L.mode === 'month') {
+    const ym = `${L.y}-${String(L.m).padStart(2, '0')}`;
+    return { label: `${L.y}年${L.m}月`, test: (d) => d.startsWith(ym), file: ym };
+  }
+  if (L.mode === 'fy') {
+    const from = `${L.fy}-04-01`, to = `${L.fy + 1}-03-31`;
+    return { label: `${L.fy}年度`, test: (d) => d >= from && d <= to, file: `${L.fy}年度` };
+  }
+  return { label: '全期間', test: () => true, file: '全期間' };
+}
+function lgMove(dir) {
+  const L = S.lg;
+  if (L.mode === 'month') { L.m += dir; if (L.m < 1) { L.m = 12; L.y--; } if (L.m > 12) { L.m = 1; L.y++; } }
+  else if (L.mode === 'fy') L.fy += dir;
+  renderLedger();
+}
+function lgFiltered() {
+  const r = lgRange();
+  const t = byId('lg-type').value, c = byId('lg-cat').value, ev = byId('lg-event').value;
+  const q = byId('lg-q').value.trim().toLowerCase();
+  const showVoid = byId('lg-void').checked;
+  return S.entries.filter((e) =>
+    (e.status === 'approved' || (showVoid && e.status === 'void'))
+    && r.test(e.entry_date)
+    && (!t || e.type === t) && (!c || e.category_id === c) && (!ev || e.event_id === ev)
+    && (!q || [e.description, e.vendor, e.source_label, e.correction_reason].some((x) => String(x ?? '').toLowerCase().includes(q))));
+}
+function fillLedgerFilters() {
+  const keep = (id, html) => { const el = byId(id); const v = el.value; el.innerHTML = html; el.value = v; };
+  keep('lg-cat', '<option value="">カテゴリすべて</option>'
+    + A.masters.categories.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}${c.is_active ? '' : '（停止）'}</option>`).join(''));
+  keep('lg-event', '<option value="">イベントすべて</option>'
+    + A.masters.events.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join(''));
+}
+function renderLedger() {
+  fillLedgerFilters();
+  byId('lg-label').textContent = lgRange().label;
+  byId('lg-prev').hidden = byId('lg-next').hidden = S.lg.mode === 'all';
+  const list = lgFiltered();
+  const live = list.filter((e) => e.status === 'approved');
+  const inc = live.filter((e) => e.type === 'income').reduce((s, e) => s + e.amount, 0);
+  const exp = live.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0);
+  byId('lg-summary').innerHTML = `
+    <div class="acct-summary__card"><div class="acct-summary__label">収入</div><div class="acct-summary__value amount-income">${esc(A.yen(inc))}</div></div>
+    <div class="acct-summary__card"><div class="acct-summary__label">支出</div><div class="acct-summary__value amount-expense">${esc(A.yen(exp))}</div></div>
+    <div class="acct-summary__card"><div class="acct-summary__label">差引（この期間）</div><div class="acct-summary__value">${esc(A.yen(inc - exp))}</div></div>
+    ${S.balances.filter((b) => b.kind !== 'legacy' || Number(b.balance) !== 0).map((b) => `
+      <div class="acct-summary__card"><div class="acct-summary__label">今の残高: ${esc(b.account_name)}</div><div class="acct-summary__value">${esc(A.yen(b.balance))}</div></div>`).join('')}`;
+  const tb = byId('lg-tbody');
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="7" class="acct-empty">この期間の記録はありません</td></tr>'; return; }
+  tb.innerHTML = list.map((e) => {
+    const canCorrect = e.status === 'approved' && !(e.source_type === 'correction' && e.correction_kind !== 'replace');
+    // 訂正が付いている記録は取り消せない（DB でも止まる）。入れ直しの行の取消は2行まとめて行われる
+    const hasCorr = (S.corr[e.id] ?? []).some((c) => ['pending', 'approved'].includes(c.status));
+    const canVoid = e.status === 'approved' && !A.isClosedMonth(e.entry_date) && e.created_by !== ME && !hasCorr;
+    return `<tr class="${e.status === 'void' ? 'is-void' : ''}">
+      ${td('日付', esc(e.entry_date))}
+      ${td('内容', `${contentCell(e)}<span class="acct-sub">${photoCell(e)}</span>${e.status === 'void' ? `<span class="acct-sub">取消: ${esc(e.void_reason ?? '')}</span>` : ''}`)}
+      ${td(e.type === 'income' ? '収入' : '', e.type === 'income' ? esc(A.yen(e.amount)) : '', 'num amount-income')}
+      ${td(e.type !== 'income' ? (e.type === 'transfer' ? '振替' : '支出') : '', e.type === 'expense' ? esc(A.yen(e.amount)) : (e.type === 'transfer' ? `<span class="acct-sub">振替 ${esc(A.yen(e.amount))}</span>` : ''), 'num amount-expense')}
+      ${td('口座・立替', fundingText(e))}
+      ${td('申請・承認', `<span class="acct-sub">申請: ${esc(e.created_by_name ?? (e.source_type === 'import' ? '移行データ' : ''))}</span>
+        <span class="acct-sub">承認: ${esc(e.approved_by_name ?? '')} ${esc(A.fmtDateTime(e.approved_at))}</span>`)}
+      ${td('', `${canCorrect ? `<button class="btn btn-sm btn-outline" type="button" data-correct="${esc(e.id)}">訂正</button>` : ''}
+        ${canVoid ? `<button class="btn btn-sm btn-danger" type="button" data-void="${esc(e.id)}">取消</button>` : ''}`, 'acct-actions')}
+    </tr>`;
+  }).join('');
+}
+async function voidEntry(id) {
+  const e = findEntry(id);
+  const reason = prompt(`「${e?.description ?? ''}」（${A.yen(e?.amount)}）を取り消します。理由を入力してください`);
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { error } = await _sb.rpc('acct_void', { p_id: id, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast('取り消しました', 'success');
+  await loadAll();
+}
+
+// CSV（Excel で開けるよう BOM 付き。値は必ずクォートし、数式として解釈されないようにする）
+function csvCell(v) {
+  let s = String(v ?? '');
+  // 先頭の空白・全角の記号・改行のあとに式の記号があっても無害化する
+  if (/^[\s　]*[=+\-@＝＋－＠]/.test(s) || /^[\t\r\n]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+const csvNum = (n) => (n === '' || n == null ? '' : String(n));   // 金額はマイナスでも数値のまま出す
+function downloadCsv() {
+  const list = lgFiltered().slice().sort((a, b) => a.entry_date.localeCompare(b.entry_date) || String(a.entry_no).localeCompare(String(b.entry_no)));
+  // 振替は収入・支出のどちらにも入れず「振替」列に出す（支出列を合計しても振替が混ざらない）
+  const head = ['管理番号', '日付', '収支', 'カテゴリ', '摘要', '購入先', '収入', '支出', '振替', '口座', '入金先(振替)', '立替者', '精算', '精算日', 'イベント',
+    '申請元', '訂正の種類', '訂正の理由', '申請者', '申請日時', '承認者', '承認日時', '状態', '取消の理由', '領収書が無い理由', '写真枚数'];
+  const rows = list.map((e) => [
+    e.entry_no, e.entry_date, A.TYPE_LABEL[e.type], catName(e), e.description, e.vendor,
+    { n: e.type === 'income' ? e.amount : '' }, { n: e.type === 'expense' ? e.amount : '' }, { n: e.type === 'transfer' ? e.amount : '' },
+    e.account_name, e.to_account_name, e.payer_name, A.REIMB[e.reimb_status]?.label ?? '', e.settled_date, e.event_name,
+    `${A.SOURCE_LABEL[e.source_type] ?? e.source_type}${e.source_label ? `: ${e.source_label}` : ''}`,
+    A.CORRECTION_LABEL[e.correction_kind] ?? '', e.correction_reason,
+    e.created_by_name, A.fmtDateTime(e.created_at), e.approved_by_name, A.fmtDateTime(e.approved_at),
+    A.STATUS[e.status]?.label ?? e.status, e.void_reason, e.receipt_missing_reason, { n: S.photoCounts[e.id] ?? 0 },
+  ]);
+  const line = (r) => r.map((v) => (v && typeof v === 'object' ? csvNum(v.n) : csvCell(v))).join(',');
+  const csv = '﻿' + [head.map(csvCell).join(','), ...rows.map(line)].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `出納帳_${lgRange().file}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ════════════════════════════════════════
+//  立替精算（会計管理者）
+// ════════════════════════════════════════
+function renderReimb() {
+  const list = S.entries.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled')
+    .sort((a, b) => String(a.payer_name).localeCompare(String(b.payer_name), 'ja') || a.entry_date.localeCompare(b.entry_date));
+  renderReimbKpis(list);
+  const tb = byId('rb-tbody');
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="6" class="acct-empty">未精算の立替はありません</td></tr>'; return; }
+  const totals = {};
+  list.forEach((e) => { totals[e.payer_id] = (totals[e.payer_id] ?? 0) + e.amount; });
+  let lastPayer = null;
+  tb.innerHTML = list.map((e) => {
+    const head = e.payer_id !== lastPayer;
+    lastPayer = e.payer_id;
+    const self = e.payer_id === ME;
+    // 1件ごとに「現金で渡す（その人の受け渡しの画面へ）」「振込で返した（口座と精算日を聞く）」（Q7）
+    const acts = self ? '<span class="acct-sub">ご自身の立替は別の会計管理者が扱います</span>'
+      : `<a class="btn btn-sm btn-gold" href="cash-desk.html?member=${encodeURIComponent(e.payer_id)}#give">現金で渡す（受け渡しへ）</a>
+         <button class="btn btn-sm btn-outline" type="button" data-settle="${esc(e.id)}">振込で返した</button>`;
+    return `${head ? `<tr class="acct-group"><td colspan="6">${esc(e.payer_name ?? '')}　未精算の合計 ${esc(A.yen(totals[e.payer_id]))}</td></tr>` : ''}
+      <tr>
+        ${td('立て替えた人', esc(e.payer_name ?? ''))}
+        ${td('日付', esc(e.entry_date))}
+        ${td('内容', contentCell(e))}
+        ${td('金額', esc(A.yen(e.amount)), 'num')}
+        ${td('レシート', photoCell(e))}
+        ${td('', acts, 'acct-actions')}
+      </tr>`;
+  }).join('');
+}
+function renderReimbKpis(list) {
+  const el = byId('rb-kpis');
+  el.innerHTML = `<div class="acct-kpi${list.length ? ' is-warn' : ''}">返す前<b>${esc(list.length)}件</b></div>
+    <div class="acct-kpi">合計<b>${esc(A.yen(list.reduce((s, e) => s + e.amount, 0)))}</b></div>`;
+}
+let settleId = null;
+function openSettle(id) {
+  const e = findEntry(id);
+  if (!e) return;
+  settleId = id;
+  // 口座は誤りやすいので、銀行口座が1つだけのときを除き「選んでください」から。日付は毎回今日に戻す
+  const sel = byId('rb-account');
+  const banks = A.usableAccounts().filter((a) => a.kind === 'bank');
+  sel.innerHTML = '<option value="">選んでください</option>' + A.usableAccounts().map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  sel.value = banks.length === 1 ? banks[0].id : '';
+  byId('rb-date').value = A.todayStr();
+  byId('st-what').textContent = `${e.payer_name ?? ''} さん　${e.entry_date}　${e.description ?? ''}　${A.yen(e.amount)}`;
+  openModal('modal-settle');
+}
+async function settleOne() {
+  const e = findEntry(settleId);
+  if (!e) return;
+  if (!byId('rb-account').value || !byId('rb-date').value) { toast('口座と精算日を入れてください', 'error'); return; }
+  const btn = byId('btn-settle'); btn.disabled = true;
+  const { error } = await _sb.rpc('acct_settle', { p_ids: [e.id], p_account_id: byId('rb-account').value, p_date: byId('rb-date').value });
+  btn.disabled = false;
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  closeModal('modal-settle');
+  toast(`${e.payer_name ?? ''} さんの立替 ${A.yen(e.amount)} を精算済みにしました`, 'success');
+  await loadAll();
+}
+
+// ════════════════════════════════════════
+//  月の締め（会計管理者）
+// ════════════════════════════════════════
+// 締めの状態（表示のため。実際の判定は DB の acct_close_month）
+const isClosedMonth = (m) => S.periods.some((p) => p.month === m && p.status === 'closed');
+// まだ締めていない一番古い月（会計管理の入口と同じ考え方）。今月はまだ締められないので先月まで
+function oldestOpenMonth() {
+  const closed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort();
+  const cur = A.todayStr().slice(0, 7);
+  const m = closed.length ? A.addMonth(closed[closed.length - 1], 1) : A.addMonth(cur, -1);
+  return m < cur ? m : A.addMonth(cur, -1);
+}
+// 押す前に分かる「締められない理由」（DB と同じ条件。承認待ちは preview の件数で見る）
+function closeBlockers(month, preview) {
+  const cur = A.todayStr().slice(0, 7);
+  const out = [];
+  if (preview?.is_closed || isClosedMonth(month)) {
+    out.push({ text: A.addMonth(month, 1) >= cur && month === A.addMonth(cur, -1)
+      ? `${A.fmtMonthJa(month)}（先月）まで締め済みです。今月の分は、月が終わってから締められます。`
+      : `${A.fmtMonthJa(month)}はすでに締め済みです。` });
+  }
+  else {
+    if (month >= cur) out.push({ text: '月末を過ぎてから締められます。' });
+    const prev = A.addMonth(month, -1), next = A.addMonth(month, 1);
+    const anyClosed = S.periods.some((p) => p.status === 'closed');
+    const firstBack = isClosedMonth(next) && !S.periods.some((p) => p.status === 'closed' && p.month < month);
+    if (anyClosed && !isClosedMonth(prev) && !firstBack) out.push({ text: `前の月（${A.fmtMonthJa(prev)}）を先に締めてください。`, href: `?view=admin&month=${prev}#close`, link: `${A.fmtMonthJa(prev)}へ` });
+    if (Number(preview?.pending_count)) out.push({ text: `${A.fmtMonthJa(month)}の日付の承認待ちが ${preview.pending_count}件 残っています。承認か却下をすると締められます。`, tab: 'pending', link: '承認待ちへ' });
+  }
+  return out;
+}
+let closePreview = null;
+async function loadClosePreview() {
+  const month = byId('cl-month').value;
+  const box = byId('cl-preview');
+  closePreview = null;
+  byId('cl-month-hint').textContent = month && month === oldestOpenMonth() && !isClosedMonth(month) ? 'まだ締めていない一番古い月' : '';
+  if (!month) { box.innerHTML = ''; updateCloseBlock(); return; }
+  box.innerHTML = '<div class="loading-spinner"></div>';
+  const { data, error } = await _sb.rpc('acct_close_preview', { p_month: month });
+  if (byId('cl-month').value !== month) return;   // 待っている間に月を変えた
+  if (error) { box.innerHTML = `<p class="form-error">${esc(A.errMsg(error))}</p>`; updateCloseBlock(); return; }
+  closePreview = data;
+  const cash = (data.balances ?? []).filter((b) => b.kind === 'cash').reduce((s, b) => s + Number(b.balance), 0);
+  // 行ごとの印: ng＝締めの条件を満たしていない／warn＝注意（現金がマイナス）／ok＝条件を満たした／info＝参考
+  const row = (mk, title, sub, value, cls = '') => `<div class="acct-chk"><span class="acct-chk__mk acct-chk__mk--${mk}" aria-hidden="true">${{ ng: '!', warn: '!', ok: '✓', info: 'i' }[mk]}</span>
+      <span class="acct-chk__t">${title}${sub ? `<small>${esc(sub)}</small>` : ''}</span><strong class="acct-chk__v ${cls}">${value}</strong></div>`;
+  const pend = Number(data.pending_count);
+  box.innerHTML = `<div class="acct-chks">
+    ${row(pend ? 'ng' : 'ok', `${esc(A.fmtMonthJa(month))}の日付の承認待ち`, pend ? '0件にしないと締められません' : '', `${esc(pend)}件`, pend ? 'amount-expense' : '')}
+    ${row('info', '未精算の立替（月末時点）', '参考（残っていても締められます）', `${esc(data.unsettled_count)}件 ${esc(A.yen(data.unsettled_total))}`)}
+    ${(data.balances ?? []).filter((b) => b.kind !== 'legacy' || Number(b.balance) !== 0).map((b) => {
+      const neg = b.kind === 'cash' && Number(b.balance) < 0;
+      return row(neg ? 'warn' : 'info', `月末の帳簿残高: ${esc(b.name)}`, neg ? 'マイナスです。記録漏れがないか確かめてください' : '', esc(A.yen(b.balance)), neg ? 'amount-expense' : '');
+    }).join('')}
+    ${row(cash < 0 ? 'warn' : 'info', '<b>帳簿上の現金（合計）</b>', '', `<span id="cl-cashbook" data-v="${Number(cash)}">${esc(A.yen(cash))}</span>`, cash < 0 ? 'amount-expense' : '')}
+  </div>`;
+  updateCloseDiff();
+  updateCloseBlock();
+}
+function updateCloseDiff() {
+  const book = Number(byId('cl-cashbook')?.dataset.v ?? NaN);
+  const cnt = byId('cl-cash').value;
+  const el = byId('cl-diff'); const line = byId('cl-diff-line');
+  line.classList.remove('is-ok', 'is-diff');
+  if (cnt === '' || isNaN(book)) { el.textContent = '入力すると出ます'; return; }
+  const d = Number(cnt) - book;
+  el.textContent = d === 0 ? '¥0（合っています）' : `${d > 0 ? '+' : ''}${A.yen(d)}（数えた現金のほうが${d > 0 ? '多い' : '少ない'}）`;
+  line.classList.add(d === 0 ? 'is-ok' : 'is-diff');
+}
+function updateCloseBlock() {
+  const month = byId('cl-month').value;
+  const blk = month && closePreview ? closeBlockers(month, closePreview) : [];
+  const box = byId('cl-block');
+  box.hidden = !blk.length;
+  box.innerHTML = blk.map((b) => `<p>${esc(b.text)}${b.tab ? ` <a href="#${b.tab}" data-goto-tab="${b.tab}">${esc(b.link)} ›</a>` : b.href ? ` <a href="${esc(b.href)}">${esc(b.link)} ›</a>` : ''}</p>`).join('');
+  byId('btn-close-month').disabled = !month || !closePreview || blk.length > 0;
+}
+const periodRow = (p, owner, latestClosed) => `<tr>
+      ${td('月', esc(p.month))}
+      ${td('状態', p.status === 'closed' ? '<span class="badge badge-navy">締め済み</span>' : '<span class="badge badge-warning">解除中</span>')}
+      ${td('帳簿の現金', esc(A.yen(p.cash_book)), 'num')}
+      ${td('数えた現金', p.cash_counted == null ? '' : esc(A.yen(p.cash_counted)), 'num')}
+      ${td('差額', p.cash_counted == null ? '' : `<span class="${p.cash_counted - p.cash_book ? 'acct-note-wait' : 'acct-note-ok'}">${esc(A.yen(p.cash_counted - p.cash_book))}</span>`, 'num')}
+      ${td('締めた日時', esc(A.fmtDateTime(p.closed_at)))}
+      ${td('メモ・解除の理由', `${esc(p.notes ?? '')}${p.reopen_reason ? `<span class="acct-sub">解除: ${esc(p.reopen_reason)}（${esc(A.fmtDateTime(p.reopened_at))}）</span>` : ''}`)}
+      ${td('', owner && p.month === latestClosed ? `<button class="btn btn-sm btn-outline" type="button" data-reopen="${esc(p.month)}">解除</button>` : '', 'acct-actions')}
+    </tr>`;
+function renderClose() {
+  if (!byId('cl-month').value) {
+    const m = PARAMS.get('month');
+    byId('cl-month').value = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : oldestOpenMonth();
+    loadClosePreview();
+  } else loadClosePreview();   // 承認したあと戻ってきたときなど、件数・帳簿の現金を取り直す
+  const owner = canDo('acct_reopen');
+  const latestClosed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort().pop();
+  const list = [...S.periods].sort((a, b) => b.month.localeCompare(a.month));
+  const tb = byId('cl-tbody');
+  byId('cl-older-wrap').hidden = list.length <= 1;
+  byId('cl-older-n').textContent = Math.max(0, list.length - 1);
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="8" class="acct-empty">まだ締めた月はありません</td></tr>'; byId('cl-older').innerHTML = ''; return; }
+  // 履歴は直近の1件だけ出し、それより前は畳む（Q12）
+  tb.innerHTML = periodRow(list[0], owner, latestClosed);
+  byId('cl-older').innerHTML = list.slice(1).map((p) => periodRow(p, owner, latestClosed)).join('');
+}
+async function closeMonth() {
+  const month = byId('cl-month').value;
+  if (!month) { toast('締める月を選んでください', 'error'); return; }
+  const cash = byId('cl-cash').value;
+  if (cash === '' && !confirm('現金を数えた額が空です。このまま締めますか？')) return;
+  if (!confirm(`${A.fmtMonthJa(month)}を締めます。締めた月の記録は変更できなくなります。よろしいですか？`)) return;
+  const btn = byId('btn-close-month'); btn.disabled = true;   // 二重に押さない（DB も締め済みで止める）
+  const { data, error } = await _sb.rpc('acct_close_month', {
+    p_month: month, p_cash_counted: cash === '' ? null : Number(cash), p_notes: byId('cl-notes').value || null });
+  if (error) { toast(A.errMsg(error), 'error'); updateCloseBlock(); return; }
+  toast(`${A.fmtMonthJa(month)}を締めました${data.difference ? `（現金の差額 ${A.yen(data.difference)} を記録しました）` : ''}`, 'success');
+  byId('cl-cash').value = ''; byId('cl-notes').value = '';
+  await loadAll();
+  byId('cl-month').value = oldestOpenMonth();   // 次に締める月へ
+  loadClosePreview();
+}
+async function reopenMonth(month) {
+  const reason = prompt(`${month} の締めを解除します。理由を入力してください（記録に残ります）`);
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  const { error } = await _sb.rpc('acct_reopen_month', { p_month: month, p_reason: reason.trim() });
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  toast(`${month} の締めを解除しました`, 'success');
+  await loadAll();
+}
+
+// ════════════════════════════════════════
+//  設定（会計管理者）: イベント・カテゴリ・口座
+// ════════════════════════════════════════
+const activeBadge = (on) => (on ? '<span class="badge badge-success">使用中</span>' : '<span class="badge badge-navy">停止</span>');
+const toggleBtn = (table, id, on, onLabel, offLabel) =>
+  `<button class="btn btn-sm btn-outline" type="button" data-toggle="${table}" data-id="${esc(id)}" data-on="${on ? 'true' : 'false'}">${on ? onLabel : offLabel}</button>`;
+// イベントに結びつける活動（本番）の選択肢: 演奏会・イベントの種別だけ（普段の練習は対象外。設計書 §19 Q6）
+//   すでに結びついている活動は、種別に関係なく選択肢に残す
+const ACT_TYPE = { practice: '練習', concert: '演奏会', event: 'イベント', meeting: 'ミーティング', other: 'その他' };
+const actLabel = (a) => `${a.activity_date} ${a.title}（${ACT_TYPE[a.activity_type] ?? a.activity_type ?? ''}）${a.is_cancelled ? '・中止' : ''}`;
+function activityOptions(current) {
+  const list = S.activities.filter((a) => ['concert', 'event'].includes(a.activity_type) || a.id === current);
+  const used = new Set(S.eventsAdmin.map((e) => e.activity_id).filter(Boolean));
+  return '<option value="">（結びつけない）</option>' + list.map((a) =>
+    `<option value="${esc(a.id)}" ${a.id === current ? 'selected' : ''} ${used.has(a.id) && a.id !== current ? 'disabled' : ''}>${esc(actLabel(a))}${used.has(a.id) && a.id !== current ? '（ほかのイベントに結びつき済み）' : ''}</option>`).join('');
+}
+async function setEventActivity(evId, activityId, sel) {
+  const ev = S.eventsAdmin.find((e) => e.id === evId);
+  const a = S.activities.find((x) => x.id === activityId);
+  if (!confirm(activityId ? `「${ev?.name ?? ''}」に「${a ? actLabel(a) : ''}」を結びつけます。この活動からの会計申請に、自動でこのイベントが付きます。よろしいですか？`
+    : `「${ev?.name ?? ''}」の活動の結びつけを外します。よろしいですか？`)) { sel.value = ev?.activity_id ?? ''; return; }
+  const { error } = await _sb.from('acct_events').update({ activity_id: activityId || null }).eq('id', evId);
+  if (error) { toast(eventSaveError(error), 'error'); sel.value = ev?.activity_id ?? ''; return; }
+  toast(activityId ? '活動を結びつけました' : '結びつけを外しました', 'success');
+  await loadAll();
+}
+const eventSaveError = (error) => (error.code === '23505'
+  ? (String(error.message).includes('activity_id') ? 'この活動は、ほかのイベントに結びついています' : '同じ名前がすでにあります')
+  : A.errMsg(error));
+function renderSettings() {
+  const actual = (evId, type) => S.entries.filter((e) => e.status === 'approved' && e.event_id === evId && e.type === type)
+    .reduce((s, e) => s + e.amount, 0);
+  byId('ev-activity').innerHTML = activityOptions(null).replace('（結びつけない）', '対応する活動（本番・任意）');
+  byId('ev-tbody').innerHTML = S.eventsAdmin.length ? S.eventsAdmin.map((ev) => `<tr>
+      ${td('イベント', esc(ev.name))}
+      ${td('期間', `${esc(ev.start_date ?? '')}${ev.end_date ? ` 〜 ${esc(ev.end_date)}` : ''}`)}
+      ${td('対応する活動（本番）', `<select class="form-control" data-evact="${esc(ev.id)}" aria-label="対応する活動（本番）">${activityOptions(ev.activity_id)}</select>`)}
+      ${td('収入（予算）', `${esc(A.yen(actual(ev.id, 'income')))}<span class="acct-sub">予算 ${ev.budget_income == null ? '—' : esc(A.yen(ev.budget_income))}</span>`, 'num')}
+      ${td('支出（予算）', `${esc(A.yen(actual(ev.id, 'expense')))}<span class="acct-sub">予算 ${ev.budget_expense == null ? '—' : esc(A.yen(ev.budget_expense))}</span>`, 'num')}
+      ${td('状態', activeBadge(ev.is_active))}
+      ${td('', toggleBtn('acct_events', ev.id, ev.is_active, '終了にする', '再開'), 'acct-actions')}
+    </tr>`).join('') : '<tr><td colspan="7" class="acct-empty">イベントはまだありません</td></tr>';
+  const TL = { income: '収入', expense: '支出', both: '収入・支出' };
+  byId('cat-tbody').innerHTML = A.masters.categories.map((c) => `<tr>
+      ${td('カテゴリ', esc(c.name))}${td('収支', esc(TL[c.type]))}${td('領収書', c.receipt_required ? '必要' : '不要')}${td('状態', activeBadge(c.is_active))}
+      ${td('', toggleBtn('acct_categories', c.id, c.is_active, '停止', '再開'), 'acct-actions')}
+    </tr>`).join('');
+  const bal = Object.fromEntries(S.balances.map((b) => [b.account_id, b.balance]));
+  const KL = { cash: '現金', bank: '銀行口座', legacy: '移行用' };
+  byId('acc-tbody').innerHTML = A.masters.accounts.map((a) => `<tr>
+      ${td('口座', esc(a.name))}${td('種類', esc(KL[a.kind]))}${td('今の残高', esc(A.yen(bal[a.id] ?? 0)), 'num')}${td('状態', activeBadge(a.is_active))}
+      ${td('', a.kind === 'legacy' ? '' : toggleBtn('acct_accounts', a.id, a.is_active, '停止', '再開'), 'acct-actions')}
+    </tr>`).join('');
+}
+const MASTER_TABLES = ['acct_events', 'acct_categories', 'acct_accounts'];
+async function insertMaster(table, row, clearIds) {
+  // acct_events は予算列に SELECT 権限が無いので、insert 後に select() はしない
+  const { error } = await _sb.from(table).insert(row);
+  if (error) { toast(eventSaveError(error), 'error'); return; }
+  clearIds.forEach((id) => { byId(id).value = ''; });
+  toast('追加しました', 'success');
+  await loadAll();
+}
+async function toggleMaster(table, id, on) {
+  if (!MASTER_TABLES.includes(table)) return;
+  const { error } = await _sb.from(table).update({ is_active: !on }).eq('id', id);
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  await loadAll();
+}
+const intOrNull = (v) => (v === '' ? null : Math.max(0, Math.round(Number(v))));
+
+// ════════════════════════════════════════
+//  初期化
+// ════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!_sb || !getSessionUser()) return;           // 未ログインは common.js が案内を出す
+  document.querySelectorAll('[data-mgr]').forEach((el) => { el.hidden = !ADMIN; });
+  document.querySelectorAll('[data-member]').forEach((el) => { el.hidden = ADMIN; });
+  if (ADMIN) {
+    byId('page-eyebrow').textContent = 'ACCOUNTING · ADMIN';
+    byId('page-title').textContent = '出納';
+    document.title = '出納 — 東大阪吹奏楽団';
+    A.renderWorkNav('ledger');
+  } else if (MGR) {
+    byId('admin-hint').hidden = false;
+  }
+  byId('submit-approver').textContent = A.managerRolesText();
+
+  byId('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
+  byId('btn-reload').addEventListener('click', () => loadAll().then(() => toast('最新の内容にしました', 'success')).catch(() => {}));
+
+  // 申請する
+  byId('btn-add-row').addEventListener('click', () => { addRow(); saveDraft(); });
+  byId('btn-dup-row').addEventListener('click', () => {
+    const last = editors[editors.length - 1]?.getData() ?? {};
+    addRow({ ...last, amount: '', description: '', receipt_missing_reason: '' }); saveDraft();
+  });
+  byId('btn-clear-draft').addEventListener('click', () => { if (confirm('入力中の内容をすべて消しますか？')) resetRows(); });
+  byId('btn-submit').addEventListener('click', submitAll);
+
+  // 一覧のボタン（クリックの委譲）
+  document.querySelector('.main-content').addEventListener('click', (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.photos)   A.openPhotos(findEntry(t.dataset.photos), { onChanged: () => loadAll().catch(() => {}) });
+    if (t.dataset.dues)     A.openDuesBreakdown(findEntry(t.dataset.dues));
+    if (t.dataset.edit)     openEdit(findEntry(t.dataset.edit));
+    if (t.dataset.correct)  openCorrection(findEntry(t.dataset.correct));
+    if (t.dataset.withdraw) withdraw(t.dataset.withdraw);
+    if (t.dataset.reject)   reject(t.dataset.reject);
+    if (t.dataset.void)     voidEntry(t.dataset.void);
+    if (t.dataset.reopen)   reopenMonth(t.dataset.reopen);
+    if (t.dataset.toggle)   toggleMaster(t.dataset.toggle, t.dataset.id, t.dataset.on === 'true');
+    if (t.dataset.addphoto) { photoTargetId = t.dataset.addphoto; byId('mine-photo-input').click(); }
+  });
+  byId('mine-photo-input').addEventListener('change', (e) => {
+    const files = e.target.files; const id = photoTargetId;
+    addPhotos(id, files).finally(() => { e.target.value = ''; });
+  });
+  byId('mine-filter').addEventListener('change', renderMine);
+  byId('btn-edit-save').addEventListener('click', saveEdit);
+
+  if (MGR) {
+    bindSelectable('pending-tbody', () => updateSelectBar('pending-tbody', 'pending-sel-count', 'pending-sel-total', 'btn-approve'));
+    byId('pending-all').addEventListener('click', togglePendingAll);
+    byId('btn-approve').addEventListener('click', approveSelected);
+    byId('rb-tbody').addEventListener('click', (e) => { const b = e.target.closest('[data-settle]'); if (b) openSettle(b.dataset.settle); });
+    byId('btn-settle').addEventListener('click', settleOne);
+    byId('cl-block').addEventListener('click', (e) => { const a = e.target.closest('[data-goto-tab]'); if (a) { e.preventDefault(); setTab(a.dataset.gotoTab); } });
+    document.querySelectorAll('input[name="cr-kind"]').forEach((r) => r.addEventListener('change', updateCorrKind));
+    byId('cr-amount').addEventListener('input', renderCorrPreview);
+    byId('btn-correct-save').addEventListener('click', saveCorrection);
+    byId('lg-mode').addEventListener('change', (e) => { S.lg.mode = e.target.value; renderLedger(); });
+    byId('lg-prev').addEventListener('click', () => lgMove(-1));
+    byId('lg-next').addEventListener('click', () => lgMove(1));
+    ['lg-type', 'lg-cat', 'lg-event', 'lg-void'].forEach((id) => byId(id).addEventListener('change', renderLedger));
+    byId('lg-q').addEventListener('input', renderLedger);
+    byId('lg-csv').addEventListener('click', downloadCsv);
+    byId('cl-month').addEventListener('change', loadClosePreview);
+    byId('cl-cash').addEventListener('input', updateCloseDiff);
+    byId('btn-close-month').addEventListener('click', closeMonth);
+    byId('btn-ev-add').addEventListener('click', () => {
+      const name = byId('ev-name').value.trim();
+      if (!name) { toast('イベント名を入力してください', 'error'); return; }
+      insertMaster('acct_events', { name, start_date: byId('ev-start').value || null, end_date: byId('ev-end').value || null,
+        activity_id: byId('ev-activity').value || null,
+        budget_income: intOrNull(byId('ev-bi').value), budget_expense: intOrNull(byId('ev-be').value) },
+        ['ev-name', 'ev-start', 'ev-end', 'ev-activity', 'ev-bi', 'ev-be']);
+    });
+    // イベントの「対応する活動（本番）」を変える
+    byId('ev-tbody').addEventListener('change', (e) => {
+      const s = e.target.closest('[data-evact]'); if (s) setEventActivity(s.dataset.evact, s.value, s);
+    });
+    byId('btn-cat-add').addEventListener('click', () => {
+      const name = byId('cat-name').value.trim();
+      if (!name) { toast('カテゴリ名を入力してください', 'error'); return; }
+      insertMaster('acct_categories', { name, type: byId('cat-type').value, receipt_required: byId('cat-receipt').checked, sort_order: 80 }, ['cat-name']);
+    });
+    byId('btn-acc-add').addEventListener('click', () => {
+      const name = byId('acc-name').value.trim();
+      if (!name) { toast('口座名を入力してください', 'error'); return; }
+      if (/\d{5,}/.test(name)) { toast('口座名に口座番号を入れないでください', 'error'); return; }
+      insertMaster('acct_accounts', { name, kind: byId('acc-kind').value, sort_order: 30 }, ['acc-name']);
+    });
+  }
+
+  try {
+    await loadAll();
+  } catch { return; }
+  restoreDraft();
+  const hash = location.hash.replace('#', '');
+  setTab(hash || (ADMIN ? 'pending' : 'submit'));
 });
 </script>
 </body>

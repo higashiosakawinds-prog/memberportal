@@ -4,12 +4,10 @@
 PAGES=(
   "scores:楽譜管理:SCORES:LIBRARY"
   "distribution:配布・貸出管理:DISTRIBUTION:LIBRARY"
-  "repertoire:曲目リスト:REPERTOIRE:LIBRARY"
   "ledger:出納帳:ACCOUNTING:ACCOUNTING"
   "dues:団費収入:DUES:ACCOUNTING"
   "instruments:楽器一覧:INSTRUMENTS:INSTRUMENTS"
   "instrument-lending:楽器貸出管理:LENDING:INSTRUMENTS"
-  "qrcode:QRコード印刷:QR CODE:INSTRUMENTS"
   "contact:連絡網:CONTACT:COMMUNICATION"
   "requests:団員申請:REQUESTS:COMMUNICATION"
   "members:団員一覧:MEMBERS:MAIN"
@@ -27,7 +25,7 @@ for entry in "${PAGES[@]}"; do
   <title>${title} — 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -59,8 +57,8 @@ for entry in "${PAGES[@]}"; do
 </div>
 
 <div class="toast-container" id="toast-container"></div>
-<script src="../js/supabase.js"><\/script>
-<script src="../js/common.js"><\/script>
+<script src="../js/supabase.js"></script>
+<script src="../js/common.js"></script>
 </body>
 </html>
 HTMLEOF

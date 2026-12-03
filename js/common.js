@@ -111,13 +111,17 @@ const MAINTENANCE_CONFIG = {
   scores:             false,  // 楽譜一覧
   'score-editor':     false,  // 楽譜管理（編集）
   distribution:       true,  // 配布・貸出管理
-  repertoire:         true,  // 曲目リスト
-  ledger:             false,  // 出納帳
-  dues:               false,  // 団費登録
+  ledger:             false,  // 会計申請（出納帳）
+  dues:               false,  // 団費・精算
   'dues-admin':       false,  // 団費管理
-  instruments:        false,  // 楽器一覧
-  'instrument-lending': false, // 楽器貸出管理
-  qrcode:             true,  // QRコード印刷
+  accounting:         false,  // 会計管理（入口・v2.00）
+  'cash-desk':        false,  // 現金の受け渡し（v2.00）
+  instruments:        false,  // 備品一覧
+  'instrument-lending': false, // 貸出（誓約書）
+  equipment:          false,  // 備品管理（入口・v2.00）
+  'eq-scan':          false,  // 移動の記録（v2.00）
+  'eq-history':       false,  // 移動履歴（v2.00）
+  'eq-admin':         false,  // QR コード管理（v2.00）
   contact:            false,  // 連絡網
   requests:           false,  // 団員申請
   settings:           false,  // 設定
@@ -325,16 +329,16 @@ const SiteMaintenance = (() => {
 //
 //  値の意味:
 //    ['all']  → ログイン済み全員が利用可能
-//    ['admin','librarian'] のように配列で役職を指定 → その役職のみ
+//    ['gm','librarian'] のように配列で役職を指定 → その役職のみ
 //
-//  【団費関連権限キー一覧】
-//    nav_dues            : 「団費登録」ページをサイドバーに表示
-//    nav_dues_admin      : 「団費管理」ページをサイドバーに表示
-//    dues_view           : 団費登録ページの閲覧
+//  ※ ここは画面の出し分けだけ。実際の権限は DB（RLS・RPC）で判定する
+//  ※ どこからも使われないキーは置かない（2026-11-18 に未使用の14キーを削除）
+//
+//  【会計・団費の権限キー一覧】（v2.00 §20: サイドバーは立場で分ける）
+//    nav_ledger          : 「会計申請」（全員）
+//    nav_dues            : 「団費・精算」（全員）
+//    nav_acct_admin      : 「会計管理」（会計管理者。団費管理・現金の受け渡しはここから開く）
 //    dues_admin          : 団費管理ページの閲覧・操作全般
-//    dues_payment_approve: QRコード承認・手動支払い変更
-//    dues_fee_edit       : 団費金額の変更
-//    dues_method_edit    : 支払い方法の変更（現金/クレジット）
 // ═══════════════════════════════════════════════════════
 const ROLE_PERMISSIONS = {
   // ── サイドバーの表示権限 ──
@@ -342,14 +346,15 @@ const ROLE_PERMISSIONS = {
   nav_members:            ['all'],
   nav_scores:             ['all'],
   nav_scoreedit:          ['gm', 'leader','subleader','librarian'],
-  nav_distribution:       ['gm', 'leader','subleader'],
-  nav_repertoire:         ['gm', 'leader','subleader'],
-  nav_ledger:             ['gm','leader','subleader', 'treasurer','reserver','librarian'],
-  nav_dues:               ['all'],                           // 団費登録（全員）
-  nav_dues_admin:         ['gm','leader','subleader', 'treasurer'],      // 団費管理（GM・幹部・会計のみ）
-  nav_instruments:        ['all'],
-  nav_instrument_lending: ['gm', 'leader','subleader','equipment'],
-  nav_qrcode:             ['gm', 'leader','subleader'],
+  nav_ledger:             ['all'],                           // 会計申請（v2.00: 申請は全員。出納帳の閲覧は会計管理者のみ）
+  nav_dues:               ['all'],                           // 団費・精算（全員）
+  nav_acct_admin:         ['gm','leader','subleader', 'treasurer'],      // 会計管理（GM・幹部・会計のみ）
+  nav_instruments:        ['all'],                                       // 備品一覧（全員）
+  nav_instrument_lending: ['gm', 'leader','subleader','equipment'],       // 貸出（誓約書）
+  nav_equipment:          ['all'],                                       // 備品管理（入口。中の作業は下の権限で出し分け）
+  nav_eq_scan:            ['all'],                                       // 移動の記録（全員）
+  nav_eq_history:         ['all'],                                       // 移動履歴（全員＝自分の分、備品委員＝全件）
+  nav_eq_admin:           ['gm', 'leader','subleader','equipment'],       // QR コード管理（場所・車両・ラベル印刷）
   nav_contact:            ['gm', 'leader','subleader', 'safety'],        // 連絡網（役職限定）
   nav_requests:           ['gm', 'leader','subleader'],
   nav_schedule:    ['all'],                              // 活動予定（全員）
@@ -360,25 +365,17 @@ const ROLE_PERMISSIONS = {
 
   // ── 各ページの操作（編集・追加・削除）権限 ──
   // ページ内で canDo('キー名') を呼び出して判定します
-  scores_edit:            ['all'],
-  distribution_edit:      ['all'],
-  repertoire_edit:        ['all'],
-  ledger_edit:            ['all'],
+  // 会計（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
+  acct_manage:            ['gm', 'leader', 'subleader', 'treasurer'],  // 承認・出納帳・精算・締め・設定
+  acct_reopen:            ['gm', 'leader'],                            // 月の締めの解除
 
   // 団費関連
-  dues_view:              ['all'],                           // 団費登録ページ閲覧
-  dues_admin:            ['all'],      // 団費管理ページ全般
-  dues_payment_approve:   ['all'],      // QR承認・手動支払い変更
-  dues_fee_edit:          ['all'],      // 金額変更
-  dues_method_edit:       ['all'],      // 支払い方法変更
+  dues_admin:            ['gm', 'leader', 'subleader', 'treasurer'],   // 団費管理ページ全般（K-03: v2.00 で会計管理者のみに）
   special_measures_admin: ['gm',  'leader', 'subleader'],                   // 特例措置の承認・管理（幹部のみ）
 
-  instruments_edit:       ['all'],
-  lending_edit:           ['all'],
-  qrcode_print:           ['all'],
-  contact_send:           ['gm','leader','subleader', 'safety'],        // 連絡送信（役職限定）
-  requests_approve:       ['all'],
-  members_edit:           ['all'],
+  // 備品（v2.00）※ 画面の表示切り替え用。実際の権限は DB（RLS・RPC）で判定している
+  eq_manage:              ['gm', 'leader', 'subleader', 'equipment'],  // 備品・場所・QR の登録、全履歴、棚卸し、貸出
+  eq_vehicle:             ['gm', 'leader', 'subleader'],               // 車両の登録・削除（持ち主が運搬係になる）
   surveys_admin:          ['gm', 'leader','subleader'],      // アンケート作成・管理
   feedback_admin:         ['gm', 'leader','subleader','engineer'], // 要望・不具合管理（閲覧・操作）
 };
@@ -402,6 +399,7 @@ const ROLE_DEFINITIONS = [
   { value: 'equipment', label: '備品委員', color: '#ed6d35' },
   { value: 'safety',    label: '安全委員', color: '#388F98' },
   { value: 'recorder',    label: '議事録委員', color: '#9cbb1c' },
+  { value: 'carrier',   label: '運搬係',   color: '#7a5c3e' },   // v2.00: 車両の持ち主。駐車場代を会計申請（カテゴリ「駐車場代（運搬）」）で精算する（500円のキャッシュバックは 2026-11-29 に廃止）
   { value: 'member',    label: '一般団員', color: '#566573' },
 ];
 
@@ -488,10 +486,6 @@ const NAV_ITEMS = [
         id: 'score-editor', permKey: 'nav_scoreedit', label: '楽譜管理', href: 'pages/score-editor.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z"/></svg>`,
       },
-      {
-        id: 'repertoire', permKey: 'nav_repertoire', label: '曲目リスト', href: 'pages/repertoire.html',
-        icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>`,
-      },
     ],
   },
   {
@@ -499,34 +493,33 @@ const NAV_ITEMS = [
     label: '会計',
     items: [
       {
-        id: 'ledger', permKey: 'nav_ledger', label: '出納帳', href: 'pages/ledger.html',
+        id: 'ledger', permKey: 'nav_ledger', label: '会計申請', href: 'pages/ledger.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0118 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>`,
       },
       {
-        id: 'dues', permKey: 'nav_dues', label: '団費登録', href: 'pages/dues.html',
+        id: 'dues', permKey: 'nav_dues', label: '団費・精算', href: 'pages/dues.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z"/></svg>`,
       },
       {
-        // ★ 新規追加：団費管理ページ（GM・幹部・会計のみ表示）
-        id: 'dues-admin', permKey: 'nav_dues_admin', label: '団費管理', href: 'pages/dues-admin.html',
+        // v2.00 §20: 会計管理者の入口。現金の受け渡し・団費管理・出納の管理タブはここから開く（accounting.html で作業を選ぶ）
+        id: 'accounting', permKey: 'nav_acct_admin', label: '会計管理', href: 'pages/accounting.html',
+        activeFor: ['cash-desk', 'dues-admin'],
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7.5l3 4.5m0 0l3-4.5M12 12v5.25M15 12H9m6 3H9m12-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`,
       },
     ],
   },
   {
     section: 'INSTRUMENTS',
-    label: '楽器管理',
+    label: '備品管理',
     items: [
       {
-        id: 'instruments', permKey: 'nav_instruments', label: '楽器一覧', href: 'pages/instruments.html',
+        id: 'instruments', permKey: 'nav_instruments', label: '備品一覧', href: 'pages/instruments.html',
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"/></svg>`,
       },
       {
-        id: 'instrument-lending', permKey: 'nav_instrument_lending', label: '貸出管理', href: 'pages/instrument-lending.html',
-        icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>`,
-      },
-      {
-        id: 'qrcode', permKey: 'nav_qrcode', label: 'QRコード印刷', href: 'pages/qrcode.html',
+        // v2.00: 移動の記録・移動履歴・貸出（誓約書）・QR コード管理をまとめた入口（equipment.html で作業を選ぶ）
+        id: 'equipment', permKey: 'nav_equipment', label: '備品管理', href: 'pages/equipment.html',
+        activeFor: ['eq-scan', 'eq-history', 'instrument-lending', 'eq-admin'],
         icon: `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75v-.75zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z"/></svg>`,
       },
     ],
@@ -593,13 +586,17 @@ function getPageLabel(pageId) {
     scores:               '楽譜管理',
     'score-editor':       '楽譜管理（編集）',
     distribution:         '配布・貸出管理',
-    repertoire:           '曲目リスト',
-    ledger:               '出納帳',
-    dues:                 '団費登録',
+    ledger:               '会計申請',
+    dues:                 '団費・精算',
     'dues-admin':         '団費管理',
-    instruments:          '楽器一覧',
-    'instrument-lending': '楽器貸出管理',
-    qrcode:               'QRコード印刷',
+    accounting:           '会計管理',
+    'cash-desk':          '現金の受け渡し',
+    instruments:          '備品一覧',
+    'instrument-lending': '貸出（誓約書）',
+    equipment:            '備品管理',
+    'eq-scan':            '移動の記録',
+    'eq-history':         '移動履歴',
+    'eq-admin':           'QR コード管理',
     contact:              '連絡網',
     requests:             '団員申請',
     settings:             '設定',
@@ -925,7 +922,7 @@ function renderHeader(options = {}) {
     <nav class="site-header__nav">
       ${currentUser ? `
         <div class="header-user-info">
-          <span class="header-user-name">${currentUser.name}</span>
+          <span class="header-user-name">${escHtml(currentUser.name)}</span>
           <div class="header-user-roles">${roleBadgesHtml}</div>
         </div>
       ` : ''}
@@ -944,6 +941,7 @@ function renderHeader(options = {}) {
     } else {
       // セッションは localStorage に保存しているため、ここも localStorage から削除する
       localStorage.removeItem('hs_user');
+      clearPersonalDrafts();
       window.location.href = `${rootPrefix}pages/auth/login.html`;
     }
   });
@@ -957,6 +955,9 @@ function renderSidebar() {
   if (!sidebar) return;
 
   const currentPageId = getCurrentPageId();
+  // 出納（ledger.html）を会計管理から開いたとき（?view=admin）は「会計管理」を選んだ状態にする（v2.00 §20）
+  const navPageId = (currentPageId === 'ledger' && new URLSearchParams(window.location.search).get('view') === 'admin')
+    ? 'accounting' : currentPageId;
   const isRoot = !window.location.pathname.includes('/pages/');
   const rootPrefix = isRoot ? '' : '../';
 
@@ -976,7 +977,7 @@ function renderSidebar() {
             : '';
           return `
           <a href="${rootPrefix}${item.href}"
-             class="sidebar-item ${item.id === currentPageId ? 'active' : ''}"
+             class="sidebar-item ${item.id === navPageId || item.activeFor?.includes(navPageId) ? 'active' : ''}"
              data-page="${item.id}">
             ${item.icon}
             <span>${item.label}</span>
@@ -1026,6 +1027,96 @@ function renderSidebar() {
 
   sidebar.innerHTML = html;
   document.getElementById('sidebar-version-link')?.addEventListener('click', () => openReleaseNotes());
+  refreshSidebarCounts();
+}
+
+// ─────────────────────────────────────────
+// サイドバーの件数の印（v2.00 §20）
+//   「団費・精算」＝自分が今受け取れるお金（返金・今日までの承認済み立替）の件数
+//                   元の団費がまだ確定していない返金は数えない（会計管理者が渡せないため。dues.html と同じ）
+//   「会計管理」　＝会計管理者がやること（承認待ちの申請＋現金で渡す人数）
+//                   渡す人数の数え方は cash-desk.html・accounting.html と同じ（ご自身あて・未確定の返金・ご自身が整理で作った返金を除く）
+//   表示のためだけ。権限・業務ルールは DB（RLS・RPC）が判定する。取得に失敗したら何も出さない
+//   1分だけ sessionStorage に置き、ページを移るたびの問い合わせを減らす（force=true で読み直す）
+// ─────────────────────────────────────────
+const SIDEBAR_COUNT_TTL_MS = 60 * 1000;
+
+// 返金が参照している支払いのうち、確定済みの id（参照している分だけを読む）
+async function confirmedPaymentIds(refunds) {
+  const ids = [...new Set(refunds.map((r) => r.payment_id).filter(Boolean))];
+  if (!ids.length) return new Set();
+  const { data, error } = await _sb.from('dues_payments').select('id,status').in('id', ids);
+  if (error) throw error;
+  return new Set((data ?? []).filter((p) => p.status === 'confirmed').map((p) => p.id));
+}
+const sidebarRefundReady = (r, confirmed) => !r.payment_id || confirmed.has(r.payment_id);
+
+async function fetchSidebarCounts(userId) {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const counts = {};
+
+  if (canDo('nav_dues')) {
+    const [rf, ad] = await Promise.all([
+      _sb.from('dues_refunds').select('id,payment_id').eq('member_id', userId).eq('status', 'pending'),
+      _sb.from('acct_entries_view').select('id', { count: 'exact', head: true })
+        .eq('payer_id', userId).eq('status', 'approved').eq('reimb_status', 'unsettled').lte('entry_date', today),
+    ]);
+    if (rf.error || ad.error) throw (rf.error || ad.error);
+    const confirmed = await confirmedPaymentIds(rf.data ?? []);
+    counts.dues = (rf.data ?? []).filter((r) => sidebarRefundReady(r, confirmed)).length + (ad.count ?? 0);
+  }
+
+  if (canDo('nav_acct_admin')) {
+    const [pe, rf, ad] = await Promise.all([
+      _sb.from('acct_entries_view').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+      _sb.from('dues_refunds').select('member_id,payment_id,source,created_by').eq('status', 'pending').neq('member_id', userId),
+      _sb.from('acct_entries_view').select('payer_id').eq('status', 'approved').eq('reimb_status', 'unsettled')
+        .neq('payer_id', userId).lte('entry_date', today),
+    ]);
+    const err = [pe, rf, ad].find((r) => r.error)?.error;
+    if (err) throw err;
+    const refunds = (rf.data ?? []).filter((r) => !(r.source === 'adjust' && r.created_by === userId));
+    const confirmed = await confirmedPaymentIds(refunds);
+    const give = new Set();
+    refunds.filter((r) => sidebarRefundReady(r, confirmed)).forEach((r) => give.add(r.member_id));
+    (ad.data ?? []).forEach((e) => give.add(e.payer_id));
+    counts.accounting = (pe.count ?? 0) + give.size;
+  }
+  return counts;
+}
+
+function paintSidebarCounts(counts) {
+  document.querySelectorAll('#sidebar .sidebar-badge--count').forEach((el) => el.remove());
+  Object.entries(counts || {}).forEach(([page, n]) => {
+    if (!(n > 0)) return;
+    const item = document.querySelector(`#sidebar .sidebar-item[data-page="${page}"]`);
+    if (!item) return;
+    const badge = document.createElement('span');
+    badge.className = 'sidebar-badge sidebar-badge--count';
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.setAttribute('aria-label', `${n}件`);
+    item.appendChild(badge);
+  });
+}
+
+async function refreshSidebarCounts(force = false) {
+  try {
+    const user = getSessionUser();
+    if (!user?.id || typeof _sb === 'undefined' || !_sb) return;
+    const key = `hs_sidebar_counts_${user.id}`;
+    if (!force) {
+      try {
+        const c = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (c && Date.now() - c.at < SIDEBAR_COUNT_TTL_MS) { paintSidebarCounts(c.counts); return; }
+      } catch { /* 読めなければ取得する */ }
+    }
+    const counts = await fetchSidebarCounts(user.id);
+    try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), counts })); } catch { /* 保存できなくても表示はする */ }
+    paintSidebarCounts(counts);
+  } catch (e) {
+    console.warn('サイドバーの件数を取得できませんでした', e);
+  }
 }
 
 // ─────────────────────────────────────────
@@ -1250,141 +1341,240 @@ function showToast(message, type = 'default') {
 }
 
 // ─────────────────────────────────────────
-// メール送信アプリ選択ピッカー
+// 連絡の送信（ポータル共通・v2.00）
 //
-// 使い方:
-//   showMailPicker(mailtoHref);
-//   ※ window.location.href = mailtoHref; の代わりに呼び出す
+//   ポータルから団員に連絡を送るときは、すべてこの Notify を使う（送り方の画面・動きを統一するため）。
 //
-// Gmail URL形式:
-//   https://mail.google.com/mail/?view=cm&fs=1&to=...&su=...&body=...&bcc=...
+//   使い方:
+//     Notify.open({
+//       subject: '件名',
+//       body:    '本文',
+//       recipients: [{ id: '団員ID', name: '氏名', email: 'a@example.com' }],   // 送る相手（BCC で送る）
+//       to: [], cc: [], bcc: [],     // 直接メールアドレスを指定したいとき（任意）
+//       title: '督促メール',          // 画面の見出し（任意）
+//     });
+//
+//   送り方（チャネル）は Notify.registerChannel({ id, label, desc, icon, available(msg), send(msg) }) で追加できる。
+//   いまのチャネル: Gmail / 標準メールアプリ / 宛先と本文をコピー / Discord（準備中）
+//   Discord は今後、サーバー側（GAS など）から Webhook で送る予定。そのため相手は「メールアドレス」ではなく
+//   「団員ID（recipients[].id）」で渡しておく（Discord のユーザーIDは団員IDから引く）。仕様は設計書 §17.6。
+//
+//   既存の showMailPicker(mailtoHref) はこの Notify を呼ぶ形に置き換えた（呼び出し側の変更は不要）。
+//
+//   全体メンテナンス中（設定の「外部への送信を止める」が ON）は、open() が送る方法の画面を出さずに
+//   「送れません」と表示して false を返す（v1.03 の SiteMaintenance と連動。状態を読めないときは止めない）。
+//   対象は Notify.open を直接呼ぶ会計・団費の連絡（督促など）だけ。showMailPicker 経由は止めない。
+//   open() は非同期（Promise<boolean>）。戻り値を待つ必要はない。
 // ─────────────────────────────────────────
+const Notify = (() => {
+  const EMAIL_RE = /^[^\s,;<>"'()]+@[^\s,;<>"'()]+\.[^\s,;<>"'()]+$/;   // 1つのアドレスだけを許す
+  const URL_LIMIT = 7000;   // これより長い URL はメールアプリ・Gmail で開けないことがある
+  const channels = [];
+  let current = null;
+
+  const uniq = (a) => [...new Set(a)];
+  const cleanEmails = (list) => uniq((list ?? []).map((e) => String(e ?? '').trim()).filter((e) => EMAIL_RE.test(e)));
+
+  // メッセージを正規化する（recipients のメールは BCC に入れる）
+  function normalize(msg) {
+    const recipients = (msg.recipients ?? []).filter(Boolean);
+    return {
+      title: msg.title || '連絡を送る',
+      subject: String(msg.subject ?? ''),
+      body: String(msg.body ?? ''),
+      recipients,
+      to: cleanEmails(msg.to),
+      cc: cleanEmails(msg.cc),
+      bcc: cleanEmails([...(msg.bcc ?? []), ...recipients.map((r) => r.email)]),
+      noEmail: recipients.filter((r) => !EMAIL_RE.test(String(r.email ?? '').trim())),
+    };
+  }
+  const mailtoOf = (m) => {
+    const q = new URLSearchParams();
+    if (m.cc.length) q.set('cc', m.cc.join(','));
+    if (m.bcc.length) q.set('bcc', m.bcc.join(','));
+    if (m.subject) q.set('subject', m.subject);
+    if (m.body) q.set('body', m.body);
+    return `mailto:${encodeURIComponent(m.to.join(','))}?${q.toString().replace(/\+/g, '%20')}`;
+  };
+  const gmailOf = (m) => {
+    const q = new URLSearchParams({ view: 'cm', fs: '1' });
+    if (m.to.length) q.set('to', m.to.join(','));
+    if (m.cc.length) q.set('cc', m.cc.join(','));
+    if (m.bcc.length) q.set('bcc', m.bcc.join(','));
+    if (m.subject) q.set('su', m.subject);
+    if (m.body) q.set('body', m.body);
+    return `https://mail.google.com/mail/?${q.toString()}`;
+  };
+  const hasAddress = (m) => m.to.length + m.cc.length + m.bcc.length > 0;
+  const tooLong = (url) => url.length > URL_LIMIT;
+
+  function registerChannel(ch) {
+    const i = channels.findIndex((c) => c.id === ch.id);
+    if (i >= 0) channels[i] = ch; else channels.push(ch);
+  }
+
+  // 標準のチャネル
+  const ICON_GMAIL = `<svg viewBox="0 0 48 48" width="22" height="22" xmlns="http://www.w3.org/2000/svg"><path fill="#EA4335" d="M6 40h8V24L2 14v22c0 2.21 1.79 4 4 4z"/><path fill="#34A853" d="M34 40h8c2.21 0 4-1.79 4-4V14l-12 10z"/><path fill="#FBBC05" d="M34 8H14l10 8.3z"/><path fill="#4285F4" d="M14 24v16h20V24L24 16.3z"/><path fill="#EA4335" d="M2 14l12 10V8H6c-2.21 0-4 1.79-4 4z"/></svg>`;
+  const ICON_MAIL = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>`;
+  const ICON_COPY = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25"/></svg>`;
+  const ICON_DISCORD = `<svg viewBox="0 0 24 24" width="22" height="22" xmlns="http://www.w3.org/2000/svg"><path fill="#5865F2" d="M20.32 4.37A19.8 19.8 0 0015.39 2.8a13.7 13.7 0 00-.63 1.3 18.4 18.4 0 00-5.5 0 13.7 13.7 0 00-.64-1.3 19.7 19.7 0 00-4.93 1.53C.53 9.05-.32 13.6.1 18.1a19.9 19.9 0 006.03 3.05c.49-.66.92-1.36 1.3-2.1a12.9 12.9 0 01-2.04-.98l.5-.39a14.2 14.2 0 0012.22 0l.5.39c-.65.39-1.33.71-2.04.98.37.74.81 1.44 1.3 2.1a19.8 19.8 0 006.03-3.05c.5-5.2-.84-9.72-3.58-13.73zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42s.95-2.42 2.16-2.42 2.18 1.09 2.16 2.42c0 1.34-.95 2.42-2.16 2.42zm7.96 0c-1.18 0-2.16-1.08-2.16-2.42s.95-2.42 2.16-2.42 2.18 1.09 2.16 2.42c0 1.34-.94 2.42-2.16 2.42z"/></svg>`;
+
+  registerChannel({
+    id: 'gmail', label: 'Gmail で開く', desc: 'ブラウザで Gmail の作成画面を開きます', icon: ICON_GMAIL, bg: '#fff5f5',
+    available: (m) => (hasAddress(m) ? true : '宛先がありません'),
+    send: (m) => {
+      const url = gmailOf(m);
+      if (tooLong(url)) showToast('宛先・本文が長いため、開けないことがあります。開けないときは「宛先と本文をコピー」を使ってください', 'error');
+      window.open(url, '_blank', 'noopener');
+    },
+  });
+  registerChannel({
+    id: 'mailapp', label: '標準メールアプリで開く', desc: 'iPhone 標準メール・Outlook など', icon: ICON_MAIL, bg: '#f0f4ff',
+    available: (m) => (hasAddress(m) ? true : '宛先がありません'),
+    send: (m) => {
+      const url = mailtoOf(m);
+      if (tooLong(url)) showToast('宛先・本文が長いため、開けないことがあります。開けないときは「宛先と本文をコピー」を使ってください', 'error');
+      window.location.href = url;
+    },
+  });
+  registerChannel({
+    id: 'copy', label: '宛先と本文をコピー', desc: 'ほかのアプリに貼り付けて送るとき（宛先は BCC 用）', icon: ICON_COPY, bg: '#f4f6f8',
+    available: () => true,
+    send: (m) => {
+      const lines = [];
+      if (m.to.length) lines.push(`宛先: ${m.to.join(', ')}`);
+      if (m.cc.length) lines.push(`CC: ${m.cc.join(', ')}`);
+      if (m.bcc.length) lines.push(`BCC: ${m.bcc.join(', ')}`);
+      lines.push(`件名: ${m.subject}`, '', m.body);
+      navigator.clipboard.writeText(lines.join('\n'))
+        .then(() => showToast('宛先と本文をコピーしました', 'success'))
+        .catch(() => showToast('コピーできませんでした', 'error'));
+    },
+  });
+  registerChannel({
+    id: 'discord', label: 'Discord で送る', desc: '準備中です（今後のアップデートで使えるようになります）', icon: ICON_DISCORD, bg: '#eef0ff',
+    available: () => '準備中',
+    send: () => {},
+  });
+
+  function ensureModal() {
+    let el = document.getElementById('modal-notify');
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'modal-overlay';
+    el.id = 'modal-notify';
+    el.innerHTML = `
+      <div class="modal" style="max-width:400px;">
+        <div class="modal__header">
+          <h2 class="modal__title" id="notify-title">連絡を送る</h2>
+          <button class="modal__close" type="button" data-notify-close aria-label="閉じる">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal__body">
+          <p id="notify-lead" style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-4);"></p>
+          <div id="notify-channels"></div>
+        </div>
+      </div>`;
+    el.addEventListener('click', (e) => {
+      if (e.target === el || e.target.closest('[data-notify-close]')) { el.classList.remove('open'); return; }
+      const b = e.target.closest('[data-channel]');
+      if (!b || b.disabled || !current) return;
+      const ch = channels.find((c) => c.id === b.dataset.channel);
+      if (!ch) return;
+      el.classList.remove('open');
+      ch.send(current);
+    });
+    document.body.appendChild(el);
+    return el;
+  }
+
+  // 全体メンテナンス中（かつ「外部への送信を止める」）は、送る方法の画面を出さずに止める（v1.03）
+  //   ・送る直前（チャネルを押した時）に確かめると、待ち時間のせいで Gmail の新しいタブが
+  //     ポップアップとして止められるため、画面を開く前に確かめる
+  //   ・状態を読めないときは止めない（SiteMaintenance と同じ方針）
+  //   ・opts.skipMaintenanceCheck=true は止めない（旧形式 showMailPicker 用。連絡網・活動記録・アンケートの
+  //     メールは対象外とする団長の方針。これらの画面は止めても後続の処理（連絡履歴の保存など）が進むため）
+  async function open(msg, opts = {}) {
+    try {
+      const s = (!opts.skipMaintenanceCheck && typeof SiteMaintenance !== 'undefined') ? await SiteMaintenance.load() : null;
+      if (s && s.active && s.block_outbound) {
+        showToast('メンテナンス中のため、連絡は送れません。メンテナンス終了後にもう一度お試しください。', 'error');
+        return false;
+      }
+    } catch { /* 判定に失敗したら通常どおり開く */ }
+    current = normalize(msg ?? {});
+    const el = ensureModal();
+    el.querySelector('#notify-title').textContent = current.title;
+    const n = current.recipients.length || (current.to.length + current.cc.length + current.bcc.length);
+    el.querySelector('#notify-lead').textContent = `送る方法を選んでください（${n}人）`
+      + (current.noEmail.length ? `。メールアドレスが無い・正しくない ${current.noEmail.length}人はメールでは送られません` : '');
+    el.querySelector('#notify-channels').innerHTML = channels.map((c) => {
+      const ok = c.available(current);
+      const off = ok !== true;
+      return `<button type="button" data-channel="${escHtml(c.id)}" ${off ? 'disabled' : ''}
+          style="display:flex;align-items:center;gap:var(--space-4);width:100%;padding:var(--space-4) var(--space-5);
+                 border:1px solid var(--gray-200);border-radius:var(--radius-lg);background:var(--white);cursor:${off ? 'not-allowed' : 'pointer'};
+                 text-align:left;margin-bottom:var(--space-3);opacity:${off ? '.55' : '1'};">
+          <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:${c.bg};border-radius:var(--radius-md);">${c.icon}</span>
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">${escHtml(c.label)}</span>
+            <span style="display:block;font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">${escHtml(off ? `${ok}：${c.desc}` : c.desc)}</span>
+          </span>
+        </button>`;
+    }).join('');
+    el.classList.add('open');
+    return true;
+  }
+
+  return { open, registerChannel, isEmail: (e) => EMAIL_RE.test(String(e ?? '').trim()) };
+})();
+
+// 互換: 以前の呼び方（mailto: の URL を渡す）。中身は Notify に渡す
 function showMailPicker(mailtoHref) {
-  // mailto: URL から各フィールドをパース
   let to = '', subject = '', body = '', bcc = '', cc = '';
   try {
-    // 'mailto:A@b.com?subject=...' → pathname='A@b.com', search='?subject=...'
-    const colonIdx = mailtoHref.indexOf(':');
-    const rest     = mailtoHref.slice(colonIdx + 1);
-    const qIdx     = rest.indexOf('?');
-    if (qIdx === -1) {
-      to = decodeURIComponent(rest);
-    } else {
-      to = decodeURIComponent(rest.slice(0, qIdx));
+    const rest = mailtoHref.slice(mailtoHref.indexOf(':') + 1);
+    const qIdx = rest.indexOf('?');
+    to = decodeURIComponent(qIdx === -1 ? rest : rest.slice(0, qIdx));
+    if (qIdx !== -1) {
       const sp = new URLSearchParams(rest.slice(qIdx + 1));
-      subject  = sp.get('subject') ?? '';
-      body     = sp.get('body')    ?? '';
-      bcc      = sp.get('bcc')     ?? '';
-      cc       = sp.get('cc')      ?? '';
+      subject = sp.get('subject') ?? ''; body = sp.get('body') ?? ''; bcc = sp.get('bcc') ?? ''; cc = sp.get('cc') ?? '';
     }
   } catch (e) {
     console.warn('[HighasuiDX] showMailPicker: mailtoHref のパースに失敗しました', e);
   }
+  const split = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+  // 連絡網・活動記録・アンケートのメールはメンテナンス中も止めない（止める対象は会計・団費の連絡だけ）
+  Notify.open({ title: 'メールを送る', subject, body, to: split(to), cc: split(cc), bcc: split(bcc) }, { skipMaintenanceCheck: true });
+}
 
-  // Gmail 用 URL を構築
-  const gp = new URLSearchParams();
-  gp.set('view', 'cm');
-  gp.set('fs',   '1');
-  if (to)      gp.set('to',   to);
-  if (subject) gp.set('su',   subject);
-  if (body)    gp.set('body', body);
-  if (bcc)     gp.set('bcc', bcc);
-  if (cc)      gp.set('cc',  cc);
-  const gmailHref = `https://mail.google.com/mail/?${gp.toString()}`;
+// ─────────────────────────────────────────
+// ログアウト時に、端末に残る入力途中の内容（会計の下書きなど）を消す
+//   共有 PC で次の人に見られないようにするため
+// ─────────────────────────────────────────
+function clearPersonalDrafts() {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('acct_draft_'))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch { /* localStorage が使えない環境では何もしない */ }
+}
 
-  // ピッカーモーダルを動的生成（初回のみ）
-  if (!document.getElementById('modal-mail-picker')) {
-    const el = document.createElement('div');
-    el.className = 'modal-overlay';
-    el.id = 'modal-mail-picker';
-    el.innerHTML = `
-      <div class="modal" style="max-width:380px;">
-        <div class="modal__header">
-          <h2 class="modal__title">メールアプリを選択</h2>
-          <button class="modal__close" onclick="closeModal('modal-mail-picker')">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-          </button>
-        </div>
-        <div class="modal__body">
-          <p style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-5);">
-            メールを送信するアプリを選択してください。
-          </p>
+// ─────────────────────────────────────────
+// QR のマーク（v2.00 M5 Q8）
+//   QR を読むためにカメラを開くボタン（または開くとすぐ読む画面へのボタン）の先頭に付ける。
+//   HTML に書いたボタンは data-qr-icon を付ければ初期化時に先頭へ入る。
+//   JS で作るボタンは `${QR_ICON}文言` のように直接入れる。
+// ─────────────────────────────────────────
+const QR_ICON = '<svg class="qr-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h3v2h-3v-2zm-4 4h2v3h-2v-3zm4 0h3v3h-2v-1h-1v-2z"/></svg>';
 
-          <!-- Gmail -->
-          <button id="mail-picker-gmail"
-            style="display:flex;align-items:center;gap:var(--space-4);width:100%;
-                   padding:var(--space-4) var(--space-5);border:1px solid var(--gray-200);
-                   border-radius:var(--radius-lg);background:var(--white);cursor:pointer;
-                   text-align:left;transition:all var(--transition-fast);margin-bottom:var(--space-3);"
-            onmouseover="this.style.background='var(--gray-100)';this.style.borderColor='var(--navy-400)'"
-            onmouseout="this.style.background='var(--white)';this.style.borderColor='var(--gray-200)'">
-            <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
-                          background:#fff5f5;border-radius:var(--radius-md);">
-              <svg viewBox="0 0 48 48" width="22" height="22" xmlns="http://www.w3.org/2000/svg">
-                <path fill="#EA4335" d="M6 40h8V24L2 14v22c0 2.21 1.79 4 4 4z"/>
-                <path fill="#34A853" d="M34 40h8c2.21 0 4-1.79 4-4V14l-12 10z"/>
-                <path fill="#FBBC05" d="M34 8H14l10 8.3z"/>
-                <path fill="#4285F4" d="M14 24v16h20V24L24 16.3z"/>
-                <path fill="#EA4335" d="M2 14l12 10V8H6c-2.21 0-4 1.79-4 4z"/>
-              </svg>
-            </span>
-            <div>
-              <p style="font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">Gmail で開く</p>
-              <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">ブラウザでGmailの作成画面を開きます</p>
-            </div>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
-                 width="14" height="14" style="margin-left:auto;color:var(--gray-400);flex-shrink:0;">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-            </svg>
-          </button>
-
-          <!-- 標準メールアプリ -->
-          <button id="mail-picker-default"
-            style="display:flex;align-items:center;gap:var(--space-4);width:100%;
-                   padding:var(--space-4) var(--space-5);border:1px solid var(--gray-200);
-                   border-radius:var(--radius-lg);background:var(--white);cursor:pointer;
-                   text-align:left;transition:all var(--transition-fast);"
-            onmouseover="this.style.background='var(--gray-100)';this.style.borderColor='var(--navy-400)'"
-            onmouseout="this.style.background='var(--white)';this.style.borderColor='var(--gray-200)'">
-            <span style="flex-shrink:0;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
-                          background:#f0f4ff;border-radius:var(--radius-md);">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                   stroke="var(--navy-600)" stroke-width="1.5" width="22" height="22">
-                <path stroke-linecap="round" stroke-linejoin="round"
-                  d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75
-                     m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243
-                     a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0
-                     L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/>
-              </svg>
-            </span>
-            <div>
-              <p style="font-weight:700;color:var(--navy-800);font-size:var(--text-sm);">標準メールアプリで開く</p>
-              <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:1px;">iPhone標準メール・Outlookなど</p>
-            </div>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
-                 width="14" height="14" style="margin-left:auto;color:var(--gray-400);flex-shrink:0;">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-            </svg>
-          </button>
-        </div>
-      </div>`;
-    el.addEventListener('click', e => { if (e.target === el) el.classList.remove('open'); });
-    document.body.appendChild(el);
-  }
-
-  // ボタンのハンドラを毎回上書き（URLが変わるため）
-  document.getElementById('mail-picker-gmail').onclick = () => {
-    closeModal('modal-mail-picker');
-    window.open(gmailHref, '_blank');
-  };
-  document.getElementById('mail-picker-default').onclick = () => {
-    closeModal('modal-mail-picker');
-    window.location.href = mailtoHref;
-  };
-
-  openModal('modal-mail-picker');
+function addQrIcons(root = document) {
+  root.querySelectorAll('[data-qr-icon]').forEach((el) => {
+    if (el.querySelector(':scope > .qr-ico')) return;
+    el.insertAdjacentHTML('afterbegin', QR_ICON);
+  });
 }
 
 // ─────────────────────────────────────────
@@ -1409,6 +1599,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderHeader({ currentUser: sessionUser });
   renderSidebar();
   initMobileMenu();
+  addQrIcons();
 
   // ── 認証チェック（未ログインなら警告表示） ──
   if (checkAuth()) return;

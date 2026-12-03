@@ -3,1385 +3,841 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>備品貸出管理 — 東大阪吹奏楽団</title>
+  <title>貸出（誓約書） — 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../css/variables.css">
   <link rel="stylesheet" href="../css/common.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-  <style>
-    /* ── タブ ── */
-    .il-tabs {
-      display: flex; gap: 0;
-      border-bottom: 2px solid var(--gray-200);
-      margin-bottom: var(--space-6);
-    }
-    .il-tab {
-      padding: var(--space-3) var(--space-6);
-      font-size: var(--text-sm); font-weight: 500;
-      color: var(--gray-500); cursor: pointer;
-      border-bottom: 2px solid transparent; margin-bottom: -2px;
-      transition: all var(--transition-fast);
-      background: none; border-top: none; border-left: none; border-right: none;
-      white-space: nowrap;
-    }
-    .il-tab:hover { color: var(--navy-700); }
-    .il-tab.active { color: var(--navy-800); border-bottom-color: var(--gold-500); font-weight: 700; }
-    .il-panel { display: none; }
-    .il-panel.active { display: block; }
-
-    /* ── 直近リスト ── */
-    .item-table-wrap {
-      border-radius: var(--radius-lg); overflow: hidden;
-      border: 1px solid var(--gray-200);
-      overflow-x: auto; -webkit-overflow-scrolling: touch;
-    }
-    .item-table-wrap .table { min-width: 600px; }
-
-    /* ── 備品選択エリア ── */
-    .select-area {
-      border: 1px solid var(--gray-200);
-      border-radius: var(--radius-lg);
-      overflow: hidden;
-      margin-bottom: var(--space-5);
-    }
-    .select-area__head {
-      background: var(--navy-900);
-      color: var(--gold-300);
-      font-size: var(--text-xs); font-weight: 700;
-      letter-spacing: .12em; text-transform: uppercase;
-      padding: var(--space-2) var(--space-5);
-    }
-    .select-area__body { padding: var(--space-5); background: var(--white); }
-
-    .select-tabs {
-      display: flex; gap: var(--space-2); margin-bottom: var(--space-4);
-    }
-    .select-tab-btn {
-      padding: var(--space-2) var(--space-4);
-      border-radius: var(--radius-full);
-      font-size: var(--text-xs); font-weight: 600;
-      border: 1px solid var(--gray-300); background: var(--white);
-      color: var(--gray-600); cursor: pointer;
-      transition: all var(--transition-fast);
-    }
-    .select-tab-btn.active {
-      background: var(--navy-800); color: var(--gold-300); border-color: var(--navy-800);
-    }
-
-    /* QRスキャン */
-    .scan-wrap {
-      position: relative; width: 100%; max-width: 300px;
-      margin: 0 auto; border-radius: var(--radius-lg);
-      overflow: hidden; background: var(--navy-900);
-    }
-    #qr-video-status, #qr-video-lend { width: 100%; display: block; }
-    .scan-overlay {
-      position: absolute; inset: 0;
-      display: flex; align-items: center; justify-content: center;
-      pointer-events: none;
-    }
-    .scan-frame {
-      width: 160px; height: 160px;
-      border: 3px solid var(--gold-500); border-radius: var(--radius-md);
-      box-shadow: 0 0 0 9999px rgba(0,0,0,.5);
-      position: relative; overflow: hidden;
-    }
-    .scan-line {
-      position: absolute; left: 0; right: 0; height: 2px;
-      background: linear-gradient(90deg, transparent, var(--gold-400), transparent);
-      animation: scanLine 2s linear infinite; top: 50%;
-    }
-    @keyframes scanLine {
-      0%   { transform: translateY(-70px); }
-      100% { transform: translateY(70px); }
-    }
-
-    /* 備品情報プレビュー */
-    .item-preview {
-      background: var(--navy-900);
-      border-radius: var(--radius-md);
-      padding: var(--space-4) var(--space-5);
-      margin-bottom: var(--space-5);
-      display: none;
-    }
-    .item-preview.show { display: block; }
-    .item-preview__number {
-      font-family: var(--font-numeric);
-      font-size: var(--text-xs); color: var(--gold-400);
-      letter-spacing: .1em; margin-bottom: var(--space-1);
-    }
-    .item-preview__name {
-      font-weight: 700; color: var(--white);
-      font-size: var(--text-lg); margin-bottom: var(--space-1);
-    }
-    .item-preview__meta { font-size: var(--text-xs); color: rgba(255,255,255,.5); }
-
-    /* ステータスバッジ */
-    .status-badge {
-      display: inline-flex; align-items: center;
-      padding: 2px var(--space-3); border-radius: var(--radius-full);
-      font-size: var(--text-xs); font-weight: 500; white-space: nowrap;
-    }
-    .status-保管     { background: rgba(39,174,96,.12);  color: #1e8449; }
-    .status-団内貸出 { background: rgba(41,128,185,.12); color: #1a5276; }
-    .status-外部貸出 { background: rgba(201,168,76,.18); color: #8a6f1e; }
-    .status-外部借用 { background: rgba(230,126,34,.12); color: #ca6f1e; }
-    .status-団内借用 { background: rgba(41,128,185,.12); color: #1a5276; }
-    .status-返却済   { background: var(--gray-200);      color: var(--gray-500); }
-    .status-修理中   { background: rgba(192,57,43,.12);  color: var(--danger); }
-    .status-廃棄     { background: var(--gray-300);      color: var(--gray-700); }
-
-    /* ── 管理・貸出登録タブ：モーダル起動カード ── */
-    .manage-launch-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5);
-    }
-    .manage-launch-card {
-      display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
-      text-align: left; background: var(--white);
-      border: 1px solid var(--gray-200); border-radius: var(--radius-lg);
-      padding: var(--space-6); cursor: pointer;
-      transition: all var(--transition-fast);
-    }
-    .manage-launch-card:hover {
-      border-color: var(--navy-500); box-shadow: var(--shadow-md); transform: translateY(-2px);
-    }
-    .manage-launch-card__icon {
-      font-size: 1.8rem; line-height: 1;
-      width: 52px; height: 52px; border-radius: var(--radius-md);
-      background: var(--navy-900); display: flex; align-items: center; justify-content: center;
-      margin-bottom: var(--space-2);
-    }
-    .manage-launch-card__title { font-size: var(--text-lg); font-weight: 700; color: var(--navy-800); }
-    .manage-launch-card__desc { font-size: var(--text-sm); color: var(--gray-500); line-height: 1.6; }
-
-    @media(max-width: 640px) {
-      .manage-launch-grid { grid-template-columns: 1fr; }
-    }
-
-    /* ─── ステータス選択ボタン・種別選択ボタン共通の「選択済み」スタイル ─── */
-    .choice-btn {
-      display: inline-flex; align-items: center; gap: var(--space-2);
-      padding: var(--space-3) var(--space-4);
-      border-radius: var(--radius-md);
-      font-size: var(--text-sm); font-weight: 500;
-      border: 1px solid var(--gray-300); background: var(--white);
-      color: var(--gray-700); cursor: pointer;
-      transition: all var(--transition-fast);
-    }
-    .choice-btn:hover { border-color: var(--navy-500); background: var(--gray-100); }
-    /* 選択済み状態 */
-    .choice-btn.is-selected {
-      background: var(--navy-800);
-      color: var(--gold-300);
-      border-color: var(--navy-700);
-      font-weight: 700;
-      box-shadow: 0 2px 8px rgba(13,27,42,.25);
-    }
-
-    /* 貸出コード表示 */
-    .lending-code-box {
-      background: var(--navy-900); border-radius: var(--radius-lg);
-      padding: var(--space-6); text-align: center;
-    }
-    .lending-code-box__label {
-      font-size: var(--text-xs); color: var(--gold-400);
-      letter-spacing: .2em; text-transform: uppercase; margin-bottom: var(--space-3);
-    }
-    .lending-code-box__code {
-      font-family: var(--font-numeric);
-      font-size: var(--text-3xl); font-weight: 700;
-      color: var(--white); letter-spacing: .15em; margin-bottom: var(--space-3);
-    }
-    .lending-code-box__hint {
-      font-size: var(--text-xs); color: rgba(255,255,255,.5); line-height: 1.7;
-    }
-
-    /* 返却入力エリア */
-    .return-input-area {
-      display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap;
-    }
-    .return-input-area input { flex: 1; min-width: 180px; }
-
-    /* 画像アップロード */
-    .img-upload-area {
-      border: 2px dashed var(--gray-300); border-radius: var(--radius-md);
-      padding: var(--space-4); text-align: center; cursor: pointer;
-      transition: all var(--transition-fast); background: var(--gray-100);
-    }
-    .img-upload-area:hover { border-color: var(--navy-500); background: rgba(37,77,122,.05); }
-    .img-upload-area input[type="file"] { display: none; }
-    .img-preview { display: none; margin-top: var(--space-3); text-align: center; }
-    .img-preview img { max-width: 100%; max-height: 160px; border-radius: var(--radius-md); }
-
-    /* 備品一覧リスト */
-    .item-select-list {
-      border: 1px solid var(--gray-300); border-radius: var(--radius-md);
-      max-height: 220px; overflow-y: auto; background: var(--white);
-    }
-    .item-select-row {
-      display: flex; align-items: center;
-      padding: var(--space-3) var(--space-4);
-      border-bottom: 1px solid var(--gray-100);
-      cursor: pointer; transition: background var(--transition-fast);
-      font-size: var(--text-sm);
-    }
-    .item-select-row:last-child { border-bottom: none; }
-    .item-select-row:hover { background: rgba(37,77,122,.06); }
-    .item-select-row.selected { background: rgba(37,77,122,.12); }
-    .item-select-row__num {
-      font-family: var(--font-numeric); font-size: var(--text-xs);
-      color: var(--gray-400); margin-right: var(--space-3); flex-shrink: 0; min-width: 80px;
-    }
-    .item-select-row__name { font-weight: 600; color: var(--navy-800); flex: 1; }
-    .item-select-row__meta { font-size: var(--text-xs); color: var(--gray-500); margin-left: var(--space-2); }
-
-    /* 貸出記録テーブル */
-    .lending-table-wrap {
-      border-radius: var(--radius-lg); overflow: hidden;
-      border: 1px solid var(--gray-200);
-      overflow-x: auto; -webkit-overflow-scrolling: touch;
-    }
-    .lending-table-wrap .table { min-width: 640px; }
-
-    .overdue { color: var(--danger); font-weight: 700; }
-
-    @media(max-width: 768px) {
-      .il-tab { padding: var(--space-2) var(--space-3); font-size: var(--text-xs); }
-      .item-table-wrap .table { min-width: unset; width: 100%; }
-      .col-hide { display: none; }
-      .return-input-area { flex-direction: column; }
-      .return-input-area input, .return-input-area .btn { width: 100%; justify-content: center; }
-      .choice-btn { font-size: var(--text-xs); padding: var(--space-2) var(--space-3); }
-    }
-  </style>
+  <link rel="stylesheet" href="../css/accounting.css">
+  <link rel="stylesheet" href="../css/equipment.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 </head>
 <body>
-
 <header class="site-header" id="site-header"></header>
 <div class="sidebar-overlay" id="sidebar-overlay"></div>
-
 <div class="app-layout">
   <nav class="sidebar" id="sidebar"></nav>
-
   <main class="main-content">
 
     <div class="page-header fade-in">
       <div>
-        <p class="page-header__eyebrow">INSTRUMENTS · LENDING</p>
-        <h1 class="page-header__title">備品貸出管理</h1>
+        <p class="page-header__eyebrow">EQUIPMENT</p>
+        <h1 class="page-header__title">貸出（誓約書）</h1>
       </div>
+      <div class="page-header__actions"><a class="btn btn-gold" id="btn-new" href="#new" hidden>＋ 貸出を作る</a></div>
     </div>
 
-    <!-- タブ -->
-    <div class="il-tabs fade-in fade-in-1">
-      <button class="il-tab active" data-tab="recent">直近の記録</button>
-      <button class="il-tab" data-tab="manage">管理・貸出登録</button>
-      <button class="il-tab" data-tab="return">返却処理</button>
+    <div id="no-perm" class="alert alert-warning" hidden>この画面は備品委員・GM・団長・副団長が使います。</div>
+    <div id="load-error" class="alert alert-warning" hidden></div>
+
+    <!-- 一覧 -->
+    <div id="view-list" hidden>
+      <div class="acct-tabs" id="tabs">
+        <button class="acct-tab active" data-tab="open" id="tab-open">進行中</button>
+        <button class="acct-tab" data-tab="closed">終わったもの</button>
+      </div>
+      <div id="list"></div>
     </div>
 
-    <!-- ① 直近の記録 -->
-    <div class="il-panel active" id="panel-recent">
-      <div class="grid grid-3 mb-6 fade-in fade-in-1">
-        <div class="stat-card">
-          <p class="stat-card__number" id="stat-lending">—</p>
-          <p class="stat-card__label">貸出・借用中</p>
-        </div>
-        <div class="stat-card">
-          <p class="stat-card__number" id="stat-overdue">—</p>
-          <p class="stat-card__label">返却期限超過</p>
-        </div>
-        <div class="stat-card">
-          <p class="stat-card__number" id="stat-repair">—</p>
-          <p class="stat-card__label">修理中</p>
-        </div>
+    <!-- 貸出を作る -->
+    <div id="view-new" hidden>
+      <a class="ln-back" href="#">← 一覧へ戻る</a>
+      <div class="ln-stepper" aria-hidden="true">
+        <span class="is-current">作成</span><span>入力</span><span>確認</span><span>引渡し</span><span>返却</span>
       </div>
-
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4);flex-wrap:wrap;gap:var(--space-3);">
-        <h2 style="font-size:var(--text-lg);font-weight:700;color:var(--navy-800);">直近の貸出・借用記録（20件）</h2>
-        <button class="btn btn-outline btn-sm" id="btn-reload-recent">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
-          更新
-        </button>
-      </div>
-
-      <div class="item-table-wrap fade-in fade-in-2">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>貸出コード</th>
-              <th>備品名</th>
-              <th class="col-hide">備品番号</th>
-              <th>種別</th>
-              <th>借用者・貸出先</th>
-              <th>返却期日</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="recent-tbody">
-            <tr><td colspan="7" style="text-align:center;padding:var(--space-10);">
-              <div class="loading-spinner" style="margin:0 auto var(--space-3);"></div>
-            </td></tr>
-          </tbody>
-        </table>
-      </div>
+      <div class="card ln-panel"><div class="card__body">
+        <h2 class="acct-section__title">貸出を作る</h2>
+        <div class="form-group"><label class="form-label" for="n-borrower">借りる人 <span class="required">*</span></label>
+          <input class="form-control" id="n-borrower" maxlength="60" placeholder="例: 山田太郎（△△中学校 吹奏楽部）">
+          <p class="form-hint">団員・団外どちらでも、名前や所属を自由に書けます。</p></div>
+        <div class="form-group"><label class="form-label" for="n-reason">理由 <span class="required">*</span></label>
+          <textarea class="form-control" id="n-reason" rows="2" maxlength="500" placeholder="例: 12月の演奏会で使用／自宅で練習するため"></textarea></div>
+        <div class="form-group"><label class="form-label" for="n-due">返却期限 <span class="required">*</span></label>
+          <input type="date" class="form-control" id="n-due" style="max-width:220px;">
+          <p class="form-hint">貸出期間は、貸出日を含めて1年以内です（誓約書 第2条）。延長（継続）するときは、貸出中に「延長（継続）する」から次の期を作ります（前の期の誓約書も残ります）。</p></div>
+        <div class="form-group"><span class="form-label">借りる人について</span>
+          <label class="eq-check"><input type="checkbox" id="n-minor"> 未成年への貸出（借りる人に保護者の氏名・電話番号・メールアドレスも入力してもらいます。第11条・第12条）</label>
+          <label class="eq-check"><input type="checkbox" id="n-member"> 団員への貸出（返却のときに楽器店でのメンテナンスの証明は求めません。第7条）</label></div>
+        <div class="form-group"><label class="form-label">貸し出す備品 <span class="required">*</span></label>
+          <div class="ln-row">
+            <input type="search" class="form-control" id="n-search" placeholder="名前・番号で絞り込み">
+            <button class="btn btn-outline" type="button" id="btn-n-scan">QR を読んで追加</button>
+          </div>
+          <div id="n-cam-slot"></div>
+          <div class="eq-pick-list" id="n-items" style="margin-top:var(--space-2);"></div>
+          <p class="form-hint" id="n-count"></p></div>
+        <div class="ln-actions">
+          <a class="btn btn-outline" href="#">やめる</a>
+          <button class="btn btn-primary" id="btn-n-save">作って、入力用 QR を出す</button>
+        </div>
+      </div></div>
     </div>
 
-    <!-- ② 管理・貸出登録（状態変更・貸出借用登録をモーダルで行う） -->
-    <div class="il-panel" id="panel-manage">
-      <div class="manage-launch-grid fade-in fade-in-1">
-        <button type="button" class="manage-launch-card" id="btn-open-status-modal">
-          <span class="manage-launch-card__icon">🔧</span>
-          <span class="manage-launch-card__title">管理状態を変更する</span>
-          <span class="manage-launch-card__desc">保管・修理中・廃棄などのステータスを更新します</span>
-        </button>
-        <button type="button" class="manage-launch-card" id="btn-open-lend-modal">
-          <span class="manage-launch-card__icon">📤</span>
-          <span class="manage-launch-card__title">貸出・借用を登録する</span>
-          <span class="manage-launch-card__desc">団内貸出・外部貸出・借用の記録を新規登録します</span>
-        </button>
+    <!-- 1件の貸出 -->
+    <div id="view-loan" hidden>
+      <a class="ln-back" href="#">← 一覧へ戻る</a>
+      <div class="ln-head">
+        <div style="min-width:0;">
+          <p class="ln-head__no" id="lv-no"></p>
+          <h2 class="ln-head__name" id="lv-name"></h2>
+        </div>
+        <details class="ln-menu" id="lv-menu">
+          <summary class="btn btn-outline btn-sm" aria-label="そのほかの操作">…</summary>
+          <div class="ln-menu__list" id="lv-menu-list"></div>
+        </details>
       </div>
+      <div class="ln-stepper" id="lv-stepper" aria-label="進み具合"></div>
+      <div id="lv-stage"></div>
+      <div class="card ln-panel"><div class="card__body">
+        <p class="detail-section-label">この貸出の内容</p>
+        <dl class="eq-detail" id="lv-summary"></dl>
+      </div></div>
     </div>
 
-    <!-- ══════════════════════════════════
-         管理状態変更モーダル
-         ══════════════════════════════════ -->
-    <div class="modal-overlay" id="modal-status">
-      <div class="modal" style="max-width:640px;">
-        <div class="modal__header">
-          <h2 class="modal__title">管理状態変更</h2>
-          <button class="modal__close" onclick="closeModal('modal-status')">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <div class="modal__body">
-
-      <div class="select-area fade-in fade-in-1">
-        <div class="select-area__head">STEP 1 ― 対象備品を選択</div>
-        <div class="select-area__body">
-          <div class="select-tabs">
-            <button class="select-tab-btn active" data-mode="list" data-ctx="status">一覧から選ぶ</button>
-            <button class="select-tab-btn" data-mode="code" data-ctx="status">コードを入力</button>
-            <button class="select-tab-btn" data-mode="qr" data-ctx="status">QRで読み取り</button>
-          </div>
-
-          <div class="mode-pane" id="status-mode-list">
-            <input type="text" id="status-search" class="form-control mb-4" placeholder="備品名・番号で絞り込み…">
-            <div class="item-select-list" id="status-item-list">
-              <div style="text-align:center;padding:var(--space-6);"><div class="loading-spinner" style="margin:0 auto;"></div></div>
-            </div>
-          </div>
-
-          <div class="mode-pane" id="status-mode-code" style="display:none;">
-            <div style="display:flex;gap:var(--space-3);flex-wrap:wrap;">
-              <input type="text" id="status-code-input" class="form-control" placeholder="備品番号を入力（例：01001001）" style="flex:1;min-width:180px;">
-              <button class="btn btn-primary" id="btn-status-code-search">検索</button>
-            </div>
-          </div>
-
-          <div class="mode-pane" id="status-mode-qr" style="display:none;">
-            <div style="text-align:center;margin-bottom:var(--space-4);">
-              <button class="btn btn-gold" id="btn-status-qr-start">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>
-                カメラを起動
-              </button>
-              <button class="btn btn-outline" id="btn-status-qr-stop" style="display:none;margin-left:var(--space-2);">停止</button>
-            </div>
-            <div class="scan-wrap" id="status-scan-wrap" style="display:none;">
-              <video id="qr-video-status" autoplay muted playsinline></video>
-              <canvas id="qr-canvas-status" style="display:none;"></canvas>
-              <div class="scan-overlay"><div class="scan-frame"><div class="scan-line"></div></div></div>
-            </div>
-          </div>
+    <!-- カメラ（作成・引き渡しの画面へ移して使う） -->
+    <div id="cam-block" hidden>
+      <div class="eq-camera">
+        <video id="video" playsinline muted></video>
+        <div class="eq-camera__frame"></div>
+        <div class="eq-camera__off" id="camera-off">
+          <div><p style="margin-bottom:var(--space-3);">カメラで備品の QR を読み取ります</p>
+            <button class="btn btn-gold" type="button" id="btn-camera" data-qr-icon>カメラを起動</button></div>
         </div>
       </div>
-
-      <!-- 選択中備品プレビュー -->
-      <div class="item-preview" id="status-preview">
-        <div class="item-preview__number" id="status-preview-num">—</div>
-        <div class="item-preview__name" id="status-preview-name">—</div>
-        <div class="item-preview__meta" id="status-preview-meta">—</div>
-      </div>
-
-      <!-- STEP2 フォーム -->
-      <div class="select-area" id="status-form-area" style="display:none;">
-        <div class="select-area__head">STEP 2 ― 状態を更新</div>
-        <div class="select-area__body">
-
-          <div class="form-group">
-            <label class="form-label">ステータス <span class="required">*</span></label>
-            <!-- choice-btn クラスで統一。is-selected を JS でトグルする -->
-            <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;" id="status-btn-group">
-              <button type="button" class="choice-btn" data-val="保管">📦 保管</button>
-              <button type="button" class="choice-btn" data-val="修理中">🔧 修理中</button>
-              <button type="button" class="choice-btn" data-val="廃棄">🗑 廃棄</button>
-            </div>
-            <input type="hidden" id="status-new-val">
-            <p id="status-selected-hint" style="font-size:var(--text-xs);color:var(--gold-500);margin-top:var(--space-2);display:none;">
-              ✓ 選択済み：<strong id="status-selected-label"></strong>
-            </p>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">修理記録</label>
-            <textarea id="status-repair" class="form-control" rows="3" placeholder="例：2026/06 パッド交換（〇〇楽器店）"></textarea>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">修理・状態変更画像</label>
-            <div class="img-upload-area" id="status-img-area" onclick="document.getElementById('status-img-input').click()">
-              <input type="file" id="status-img-input" accept="image/*">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--gray-400)" stroke-width="1.5" width="28" height="28" style="margin:0 auto var(--space-2);"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>
-              <p style="font-size:var(--text-sm);color:var(--gray-500);">クリックして画像を選択</p>
-            </div>
-            <div class="img-preview" id="status-img-preview">
-              <img id="status-img-preview-img" src="" alt="">
-              <div style="margin-top:var(--space-2);">
-                <button type="button" class="btn btn-sm btn-outline" onclick="clearStatusImg()">画像をクリア</button>
-              </div>
-            </div>
-          </div>
-
-          <div style="display:flex;justify-content:flex-end;">
-            <button type="button" class="btn btn-gold" id="btn-status-save">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
-              状態を更新する
-            </button>
-          </div>
-        </div>
-      </div>
-
-        </div><!-- /modal__body -->
-      </div><!-- /modal -->
-    </div><!-- /modal-overlay: modal-status -->
-
-    <!-- ══════════════════════════════════
-         貸出・借用登録モーダル
-         ══════════════════════════════════ -->
-    <div class="modal-overlay" id="modal-lend">
-      <div class="modal" style="max-width:640px;">
-        <div class="modal__header">
-          <h2 class="modal__title">貸出・借用登録</h2>
-          <button class="modal__close" onclick="closeModal('modal-lend')">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <div class="modal__body">
-
-      <div class="select-area fade-in fade-in-1">
-        <div class="select-area__head">STEP 1 ― 対象備品を選択</div>
-        <div class="select-area__body">
-          <div class="select-tabs">
-            <button class="select-tab-btn active" data-mode="list" data-ctx="lend">一覧から選ぶ</button>
-            <button class="select-tab-btn" data-mode="code" data-ctx="lend">コードを入力</button>
-            <button class="select-tab-btn" data-mode="qr" data-ctx="lend">QRで読み取り</button>
-          </div>
-
-          <div class="mode-pane" id="lend-mode-list">
-            <input type="text" id="lend-search" class="form-control mb-4" placeholder="備品名・番号で絞り込み…">
-            <div class="item-select-list" id="lend-item-list">
-              <div style="text-align:center;padding:var(--space-6);"><div class="loading-spinner" style="margin:0 auto;"></div></div>
-            </div>
-          </div>
-
-          <div class="mode-pane" id="lend-mode-code" style="display:none;">
-            <div style="display:flex;gap:var(--space-3);flex-wrap:wrap;">
-              <input type="text" id="lend-code-input" class="form-control" placeholder="備品番号を入力" style="flex:1;min-width:180px;">
-              <button class="btn btn-primary" id="btn-lend-code-search">検索</button>
-            </div>
-          </div>
-
-          <div class="mode-pane" id="lend-mode-qr" style="display:none;">
-            <div style="text-align:center;margin-bottom:var(--space-4);">
-              <button class="btn btn-gold" id="btn-lend-qr-start">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/></svg>
-                カメラを起動
-              </button>
-              <button class="btn btn-outline" id="btn-lend-qr-stop" style="display:none;margin-left:var(--space-2);">停止</button>
-            </div>
-            <div class="scan-wrap" id="lend-scan-wrap" style="display:none;">
-              <video id="qr-video-lend" autoplay muted playsinline></video>
-              <canvas id="qr-canvas-lend" style="display:none;"></canvas>
-              <div class="scan-overlay"><div class="scan-frame"><div class="scan-line"></div></div></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 選択中備品プレビュー（貸出） -->
-      <div class="item-preview" id="lend-preview">
-        <div class="item-preview__number" id="lend-preview-num">—</div>
-        <div class="item-preview__name" id="lend-preview-name">—</div>
-        <div class="item-preview__meta" id="lend-preview-meta">—</div>
-      </div>
-
-      <!-- STEP2 貸出フォーム -->
-      <div class="select-area" id="lend-form-area" style="display:none;">
-        <div class="select-area__head">STEP 2 ― 貸出・借用情報を登録</div>
-        <div class="select-area__body">
-
-          <div class="form-group">
-            <label class="form-label">種別 <span class="required">*</span></label>
-            <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;" id="lend-type-btn-group">
-              <button type="button" class="choice-btn" data-val="団内貸出">🏠 団内貸出</button>
-              <button type="button" class="choice-btn" data-val="外部貸出">📤 外部貸出</button>
-              <button type="button" class="choice-btn" data-val="団内借用">🔄 団内借用</button>
-              <button type="button" class="choice-btn" data-val="外部借用">📥 外部借用</button>
-            </div>
-            <input type="hidden" id="lend-type-val">
-            <p id="lend-type-hint" style="font-size:var(--text-xs);color:var(--gold-500);margin-top:var(--space-2);display:none;">
-              ✓ 選択済み：<strong id="lend-type-label"></strong>
-            </p>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">借用者・貸出先 <span class="required">*</span></label>
-            <input type="text" id="lend-borrower" class="form-control" placeholder="例：山田太郎 / ○○高校吹奏楽部">
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-4);">
-            <div class="form-group">
-              <label class="form-label">開始日 <span class="required">*</span></label>
-              <input type="date" id="lend-start" class="form-control">
-            </div>
-            <div class="form-group">
-              <label class="form-label">返却期日</label>
-              <input type="date" id="lend-due" class="form-control">
-              <span class="form-hint">空欄の場合は期日なし</span>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">備考</label>
-            <textarea id="lend-memo" class="form-control" rows="2" placeholder="特記事項があれば入力してください"></textarea>
-          </div>
-
-          <div style="display:flex;justify-content:flex-end;">
-            <button type="button" class="btn btn-gold" id="btn-lend-save">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
-              登録して貸出コードを発行
-            </button>
-          </div>
-        </div>
-      </div>
-
-        </div><!-- /modal__body -->
-      </div><!-- /modal -->
-    </div><!-- /modal-overlay: modal-lend -->
-
-    <!-- ④ 返却処理 -->
-    <div class="il-panel" id="panel-return">
-
-      <div class="card mb-6 fade-in fade-in-1">
-        <div class="card__header"><span class="card__title">貸出コードで返却処理</span></div>
-        <div class="card__body">
-          <p style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-4);">
-            貸出時に発行された10桁の貸出コードを入力してください。ステータスが「返却済」に更新されます。
-          </p>
-          <div class="return-input-area">
-            <input type="text" id="return-code-input" class="form-control"
-              placeholder="貸出コード（10桁）" maxlength="10"
-              style="font-family:var(--font-numeric);font-size:var(--text-lg);letter-spacing:.1em;text-transform:uppercase;">
-            <button class="btn btn-gold" id="btn-return-lookup">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
-              コードを検索
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div id="return-result-area" style="display:none;" class="fade-in">
-        <div class="card">
-          <div class="card__header"><span class="card__title">返却確認</span></div>
-          <div class="card__body">
-            <div id="return-record-info" style="margin-bottom:var(--space-5);"></div>
-            <div class="alert alert-warning mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="18" height="18"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
-              <span>返却を確定するとステータスが「返却済」に変更されます。</span>
-            </div>
-            <div style="display:flex;gap:var(--space-3);justify-content:flex-end;">
-              <button class="btn btn-outline" onclick="clearReturnSearch()">キャンセル</button>
-              <button class="btn btn-gold" id="btn-return-confirm">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
-                返却を確定する
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div id="return-done-area" style="display:none;" class="card fade-in">
-        <div class="card__body" style="text-align:center;padding:var(--space-10);">
-          <div style="width:56px;height:56px;background:rgba(39,174,96,.15);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto var(--space-4);">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--success)" stroke-width="2" width="28" height="28"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
-          </div>
-          <p style="font-size:var(--text-xl);font-weight:700;color:var(--success);margin-bottom:var(--space-2);">返却が完了しました</p>
-          <p id="return-done-msg" style="font-size:var(--text-sm);color:var(--gray-500);margin-bottom:var(--space-6);"></p>
-          <button class="btn btn-outline" onclick="resetReturnPanel()">別のコードを処理する</button>
-        </div>
-      </div>
-
-      <div style="margin-top:var(--space-8);">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-4);flex-wrap:wrap;gap:var(--space-3);">
-          <h2 style="font-size:var(--text-lg);font-weight:700;color:var(--navy-800);">現在の貸出・借用中一覧</h2>
-          <button class="btn btn-outline btn-sm" id="btn-reload-lending">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="14" height="14"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
-            更新
-          </button>
-        </div>
-        <div class="lending-table-wrap">
-          <table class="table">
-            <thead>
-              <tr><th>貸出コード</th><th>備品名</th><th>種別</th><th>借用者・貸出先</th><th>返却期日</th><th></th></tr>
-            </thead>
-            <tbody id="lending-list-tbody">
-              <tr><td colspan="6" style="text-align:center;padding:var(--space-8);"><div class="loading-spinner" style="margin:0 auto;"></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <canvas id="canvas" hidden></canvas>
+      <form class="eq-manual" id="manual-form" autocomplete="off">
+        <input class="form-control" id="manual-code" maxlength="20" placeholder="QR の下の8文字を入力">
+        <button class="btn btn-outline" type="submit">読む</button>
+      </form>
+      <div id="flash"></div>
     </div>
 
   </main>
 </div>
 
-<!-- 貸出コード発行モーダル -->
-<div class="modal-overlay" id="modal-lending-code">
-  <div class="modal" style="max-width:440px;">
-    <div class="modal__header">
-      <h2 class="modal__title">貸出登録完了</h2>
-      <button class="modal__close" onclick="closeModal('modal-lending-code')">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-      </button>
-    </div>
+<!-- 期限・理由の変更 -->
+<div class="modal-overlay" id="modal-edit">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal__header"><h2 class="modal__title" id="ed-title">期限・理由の変更</h2><button class="modal__close" onclick="closeModal('modal-edit')" aria-label="閉じる">×</button></div>
     <div class="modal__body">
-      <div class="lending-code-box">
-        <p class="lending-code-box__label">貸出管理コード</p>
-        <p class="lending-code-box__code" id="modal-code-display">—</p>
-        <p class="lending-code-box__hint">
-          このコードを必ずメモしてください。<br>返却時にこのコードが必要です。<br>
-          <span style="color:var(--gold-400);font-weight:600;">紙やメモアプリに控えることをお勧めします。</span>
-        </p>
-      </div>
-      <div style="margin-top:var(--space-4);">
-        <p id="modal-code-summary" style="font-size:var(--text-sm);color:var(--gray-600);line-height:1.8;"></p>
-      </div>
+      <div class="form-group"><label class="form-label" for="ed-reason">理由</label><textarea class="form-control" id="ed-reason" rows="2" maxlength="500"></textarea></div>
+      <div class="form-group"><label class="form-label" for="ed-due">返却期限</label><input type="date" class="form-control" id="ed-due">
+        <p class="form-hint">今日から1年以内で選べます（誓約書 第2条）。</p></div>
+      <div class="form-group" id="ed-flags"><span class="form-label">借りる人について</span>
+        <label class="eq-check"><input type="checkbox" id="ed-minor"> 未成年への貸出</label>
+        <label class="eq-check"><input type="checkbox" id="ed-member"> 団員への貸出</label></div>
+      <p class="form-hint" id="ed-hint"></p>
     </div>
     <div class="modal__footer">
-      <button class="btn btn-outline" onclick="copyLendingCode()">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184"/></svg>
-        コードをコピー
-      </button>
-      <button class="btn btn-gold" id="btn-code-modal-close">閉じる</button>
+      <button class="btn btn-outline" onclick="closeModal('modal-edit')">やめる</button>
+      <button class="btn btn-primary" id="btn-ed-save">保存する</button>
     </div>
   </div>
 </div>
 
-<div class="toast-container" id="toast-container"></div>
 <script src="../js/supabase.js"></script>
 <script src="../js/config.js"></script>
 <script src="../js/common.js"></script>
+<script src="../js/equipment.js"></script>
+<script src="../js/pledge-doc.js"></script>
 <script>
-// ══════════════════════════════════════
-//  グローバル状態
-// ══════════════════════════════════════
-let allItems      = [];
-let selectedItem  = { status: null, lend: null };
-let statusImgFile = null;
-let issuedCode    = null;
-let returnRecord  = null;
-let scanStreams    = { status: null, lend: null };
-let scanTimers    = { status: null, lend: null };
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  貸出（誓約書）（備品管理者）
+//    一覧（次にやること順）と、1件ごとの進行画面（作成 → 入力 → 確認 → 引渡し → 返却）
+//    画面の切り替えはアドレスの # で行う: （なし）一覧 ／ #new 作成 ／ #loan=<id> 1件
+//
+//    工程（stage）は DB の状態から決める
+//      input    = waiting                         … 借りる人の入力待ち（入力用 QR を出している間は5秒ごとに提出を確かめる）
+//      review   = submitted かつ 承認前           … 誓約書の確認・承認／差し戻し
+//      handover = submitted かつ approved_at あり … 引き渡し（第5条の状態確認＋渡す備品の QR をすべて読む）→ 所在が貸出先へ
+//      lent     = active                          … 貸出中。返却は「移動の記録」で誓約書の QR を読む（なくしたときは貸出から選ぶ）
+//      returned / cancelled
+//    入力用リンク: pledge-form.html#t=<合言葉>（# 以降はサーバーに送られない）
+// ════════════════════════════════════════════════════════════
+const E = Equipment;
+const esc = E.esc;
+const byId = E.byId;
+const SOON_DAYS = 3;          // 期限まであと何日で「対応が必要」に出すか
+const POLL_MS = 5000;         // 入力待ちの間、提出を確かめる間隔
+const STEPS = ['作成', '入力', '確認', '引渡し', '返却'];
+const STAGE_STEP = { input: 1, review: 2, handover: 3, lent: 4, returned: 5, cancelled: -1 };
 
-// ══════════════════════════════════════
-//  ユーティリティ
-// ══════════════════════════════════════
+const S = {
+  loans: [], items: [], terms: new Map(), qrs: new Map(), tab: 'open',
+  links: new Map(),            // 貸出 id → { url, expires_at, mode }（この画面で出した QR。合言葉は DB に残らない）
+  editing: null, current: null, poll: null,
+  handover: { loanId: null, codes: new Map() },   // 引き渡しで読んだ備品（instrument_id → 読んだ文字列）
+  justHanded: null,
+};
+let scanner = null;
 
-function fmtNum(it) {
-  if (!it) return '—';
-  return `${it.part_category}-${it.ownership_type}-${it.part_seq}-${it.overall_seq}`;
-}
-
-function fmtDate(s) {
-  if (!s) return '—';
-  const d = new Date(s + 'T00:00:00');   // ローカルタイムで解釈
-  return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
-}
-
-function genLendingCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 10; i++) code += chars[Math.floor(Math.random() * chars.length)];
-  return code;
-}
-
-// ══════════════════════════════════════
-//  汎用：choice-btn グループの選択管理
-//  groupId: ボタン群の親要素ID
-//  hiddenId: 値を保持する hidden input の ID
-//  hintId / labelId: 選択済み表示用（省略可）
-// ══════════════════════════════════════
-function initChoiceGroup(groupId, hiddenId, hintId, labelId) {
-  const group = document.getElementById(groupId);
-  if (!group) return;
-  group.addEventListener('click', e => {
-    const btn = e.target.closest('.choice-btn');
-    if (!btn) return;
-    // すべての is-selected を外す
-    group.querySelectorAll('.choice-btn').forEach(b => b.classList.remove('is-selected'));
-    // クリックしたものに付ける
-    btn.classList.add('is-selected');
-    const val = btn.dataset.val;
-    document.getElementById(hiddenId).value = val;
-    // ヒント表示
-    if (hintId && labelId) {
-      document.getElementById(labelId).textContent = val;
-      document.getElementById(hintId).style.display = 'block';
-    }
+// ── 読み込み ──
+async function load() {
+  byId('load-error').hidden = true;
+  await _sb.rpc('eq_purge_loans');   // 1年たった個人情報を消す（失敗しても一覧は出す）
+  const [ln, li, it, tm, qr] = await Promise.all([
+    // 合言葉のハッシュ列は誰にも読めないので、列を指定する
+    _sb.from('eq_loans').select(`id, loan_no, place_id, borrower_name, reason, start_date, due_date, terms_version, status,
+      form_expires_at, form_submitted_at, signer_org, signer_name, signer_email, signer_phone, signer_address,
+      is_minor, is_member, guardian_name, guardian_phone, guardian_email, agree_guardian,
+      agree_repair, agree_maintenance, agreed_at, approved_at, reject_note, due_changes,
+      handover_state_checked, handover_parts_checked, handover_note, handed_over_at,
+      return_maintenance, return_proof, return_note, return_checked_at, returned_at, cancelled_at, cancel_reason, purged_at, created_at`)
+      .order('loan_no', { ascending: false }),
+    _sb.from('eq_loan_items').select('*'),
+    _sb.from('instruments').select('id,instrument_number,name_ja,ownership_type,condition,maker,product_name').order('instrument_number'),
+    _sb.from('eq_pledge_terms').select('*'),
+    _sb.from('eq_qr_codes').select('id,kind,place_id').eq('kind', 'F'),
+  ]);
+  const err = [ln, li, it, tm, qr].find((r) => r.error)?.error;
+  if (err) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `読み込めませんでした: ${E.errMsg(err)}`;
+    return false;
+  }
+  S.items = it.data ?? [];
+  const itemMap = new Map(S.items.map((i) => [i.id, i]));
+  const byLoan = new Map();
+  (li.data ?? []).forEach((x) => {
+    if (!byLoan.has(x.loan_id)) byLoan.set(x.loan_id, []);
+    byLoan.get(x.loan_id).push({ ...x, item: itemMap.get(x.instrument_id) });
   });
+  S.loans = (ln.data ?? []).map((l) => ({ ...l, lines: byLoan.get(l.id) ?? [] }));
+  S.terms = new Map((tm.data ?? []).map((t) => [t.version, t]));
+  S.qrs = new Map((qr.data ?? []).map((q) => [q.place_id, q]));
+  return true;
 }
 
-function resetChoiceGroup(groupId, hiddenId, hintId) {
-  const group = document.getElementById(groupId);
-  if (group) group.querySelectorAll('.choice-btn').forEach(b => b.classList.remove('is-selected'));
-  const h = document.getElementById(hiddenId);
-  if (h) h.value = '';
-  if (hintId) {
-    const hint = document.getElementById(hintId);
-    if (hint) hint.style.display = 'none';
+// ── 判定・表示の部品 ──
+function stageOf(l) {
+  if (l.status === 'waiting') return 'input';
+  if (l.status === 'submitted') return l.approved_at ? 'handover' : 'review';
+  if (l.status === 'active') return 'lent';
+  return l.status;
+}
+const dayNum = (s) => Math.round(Date.parse(`${s}T00:00:00Z`) / 86400000);
+const daysLeft = (l) => (l.due_date ? dayNum(l.due_date) - dayNum(E.todayStr()) : null);
+const fmtDue = (d) => (d ? E.fmtDate(d) : '期限なし');
+const linkExpired = (l) => !!l.form_expires_at && new Date(l.form_expires_at) < new Date();
+const itemNames = (l) => l.lines.map((x) => x.item?.name_ja ?? '').filter(Boolean).join('、');
+
+// 期限の表示（チップ）と「対応が必要」か
+function dueChip(l) {
+  if (stageOf(l) !== 'lent') return '';
+  const n = daysLeft(l);
+  if (n === null) {
+    const since = l.start_date ? dayNum(E.todayStr()) - dayNum(l.start_date) + 1 : null;
+    return `<span class="ln-chip ln-chip--warn">期限未設定${since ? `・${since}日目` : ''}</span>`;
+  }
+  if (n < 0) return `<span class="ln-chip ln-chip--warn">期限切れ ${-n}日</span>`;
+  if (n === 0) return '<span class="ln-chip ln-chip--warn">今日が期限</span>';
+  return `<span class="ln-chip ${n <= SOON_DAYS ? 'ln-chip--warn' : 'ln-chip--ok'}">あと ${n}日</span>`;
+}
+function needsAction(l) {
+  const st = stageOf(l);
+  if (st === 'review' || st === 'handover') return true;
+  if (st === 'input') return linkExpired(l);
+  if (st === 'lent') { const n = daysLeft(l); return n !== null && n <= SOON_DAYS; }
+  return false;
+}
+const STAGE_CHIP = {
+  input: ['ln-chip--wait', '入力待ち'], review: ['ln-chip--act', '提出あり・確認待ち'], handover: ['ln-chip--act', '承認済み・引き渡し待ち'],
+  lent: ['ln-chip--ok', '貸出中'], returned: ['ln-chip--plain', '返却済み'], cancelled: ['ln-chip--plain', '取り消し'],
+};
+function stageChip(l) {
+  const st = stageOf(l);
+  if (st === 'input' && linkExpired(l)) return '<span class="ln-chip ln-chip--warn">入力リンクの期限切れ</span>';
+  if (st === 'lent') return dueChip(l);
+  const [cls, label] = STAGE_CHIP[st] ?? ['ln-chip--plain', st];
+  return `<span class="ln-chip ${cls}">${esc(label)}</span>`;
+}
+// 一覧のボタン（次にやること1つ）
+function primaryAction(l) {
+  const st = stageOf(l);
+  if (st === 'input') return { label: linkExpired(l) ? '新しい入力用 QR を出す' : '入力用 QR を出す', href: `#loan=${l.id}` };
+  if (st === 'review') return { label: '誓約書を確認する', href: `#loan=${l.id}`, primary: true };
+  if (st === 'handover') return { label: '引き渡す', href: `#loan=${l.id}`, primary: true };
+  if (st === 'lent') return { label: '返却を受け付ける', href: 'eq-scan.html#return', primary: needsAction(l), qr: true };
+  return { label: '内容を見る', href: `#loan=${l.id}` };
+}
+function progressBar(l) {
+  const n = STAGE_STEP[stageOf(l)];
+  return `<div class="ln-bar" aria-hidden="true">${STEPS.map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+}
+
+// 期の一覧（第1期＝貸出日〜最初の期限、延長（継続）のたびに次の期。PledgeDoc.periods と DB の eq__loan_periods は同じ考え方）
+const periodsOf = (l) => PledgeDoc.periods(l.start_date, l.due_date, l.due_changes);
+const addDays = (ymd, n) => { const t = new Date(`${ymd}T00:00:00`); t.setDate(t.getDate() + n); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+// DB の「+ interval '1 year'」と同じ: 2/29 の1年後は 2/28
+const addYears = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); const leap = m === 2 && d === 29; return `${y + n}-${String(m).padStart(2, '0')}-${String(leap ? 28 : d).padStart(2, '0')}`; };
+
+// 返却期限の範囲（誓約書 第2条: 貸出日を含めて1年以内＝今日から1年後の前日まで。DB でも同じ確認をする）
+function dueMax() {
+  // DB（date + interval '1 year' - 1日）と同じ: 2/29 の1年後は 2/28 にそろえてから1日戻す
+  const t = new Date();
+  const d = (t.getMonth() === 1 && t.getDate() === 29) ? new Date(t.getFullYear() + 1, 1, 28) : new Date(t.getFullYear() + 1, t.getMonth(), t.getDate());
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function setDueRange(input, allowPast = false) {
+  input.max = dueMax();
+  if (allowPast) input.removeAttribute('min'); else input.min = E.todayStr();
+}
+
+// ── 一覧 ──
+function renderList() {
+  const open = S.loans.filter((l) => ['input', 'review', 'handover', 'lent'].includes(stageOf(l)));
+  byId('tab-open').textContent = `進行中 ${open.length}`;
+  const card = (l) => {
+    const a = primaryAction(l);
+    return `<div class="ln-card${needsAction(l) ? ' is-attn' : ''}" data-open="${esc(l.id)}">
+      <div class="ln-card__top"><strong>No.${esc(l.loan_no)} ${esc(l.borrower_name)}</strong>${periodsOf(l).length > 1 ? `<span class="ln-chip ln-chip--plain">第${periodsOf(l).length}期</span>` : ''}${stageChip(l)}</div>
+      <p class="ln-card__items">${esc(itemNames(l)) || '—'}</p>
+      ${progressBar(l)}
+      <a class="btn btn-sm ${a.primary ? 'btn-primary' : 'btn-outline'} ln-card__btn" href="${a.href}">${a.qr ? QR_ICON : ''}${esc(a.label)}</a>
+    </div>`;
+  };
+  const section = (title, list, empty) => `<section class="ln-section"><h3 class="ln-section__title">${esc(title)}</h3>
+    ${list.length ? `<div class="ln-cards">${list.map(card).join('')}</div>` : `<p class="form-hint">${esc(empty)}</p>`}</section>`;
+  if (S.tab === 'open') {
+    const attn = open.filter(needsAction);
+    const rest = open.filter((l) => !needsAction(l));
+    byId('list').innerHTML =
+      section('あなたの対応が必要', attn, 'いまはありません')
+      + section('借りる人の入力待ち', rest.filter((l) => stageOf(l) === 'input'), 'ありません')
+      + section('貸出中', rest.filter((l) => stageOf(l) === 'lent'), 'ありません');
+  } else {
+    const closed = S.loans.filter((l) => ['returned', 'cancelled'].includes(stageOf(l)));
+    byId('list').innerHTML = section('返却済み・取り消し', closed, 'まだありません');
   }
 }
 
-// ══════════════════════════════════════
-//  タブ制御
-// ══════════════════════════════════════
-function initTabs() {
-  document.querySelectorAll('.il-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.il-tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.il-panel').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
+// ── 画面の切り替え（# で） ──
+function route() {
+  const h = location.hash;
+  if (h === '#new') return { view: 'new' };
+  const m = /^#loan=([0-9a-f-]{36})$/.exec(h);
+  if (m) return { view: 'loan', id: m[1] };
+  return { view: 'list' };
+}
+function stopWork() {
+  clearInterval(S.poll); S.poll = null;
+  scanner?.stop();
+  byId('cam-block').hidden = true;
+  document.body.appendChild(byId('cam-block'));
+  byId('flash').innerHTML = '';
+}
+function placeCamera(slotId, autoStart = true) {
+  const block = byId('cam-block');
+  byId(slotId).appendChild(block);
+  block.hidden = false;
+  if (autoStart) scanner.start();
+}
+function show() {
+  stopWork();
+  const r = route();
+  ['view-list', 'view-new', 'view-loan'].forEach((id) => { byId(id).hidden = true; });
+  byId('btn-new').hidden = r.view !== 'list';
+  if (r.view === 'new') { openNew(); byId('view-new').hidden = false; }
+  else if (r.view === 'loan') {
+    const l = S.loans.find((x) => x.id === r.id);
+    if (!l) { E.toast('貸出が見つかりません', 'error'); location.hash = ''; return; }
+    S.current = l;
+    renderLoan(l);
+    byId('view-loan').hidden = false;
+  } else { renderList(); byId('view-list').hidden = false; }
+  window.scrollTo(0, 0);
+}
+async function reloadAndShow() { if (await load()) show(); }
+
+// ── 作る ──
+function busyItems() {
+  const s = new Set();
+  S.loans.filter((l) => ['waiting', 'submitted', 'active'].includes(l.status))
+    .forEach((l) => l.lines.forEach((x) => { if (!x.returned_at) s.add(x.instrument_id); }));
+  return s;
+}
+const picked = () => new Set([...document.querySelectorAll('#n-items input:checked')].map((x) => x.value));
+function renderPick(extra) {
+  const kw = byId('n-search').value.trim().toLowerCase();
+  const busy = busyItems();
+  const checked = picked();
+  if (extra) checked.add(extra);
+  byId('n-items').innerHTML = S.items.filter((i) => !['disposed', 'returned'].includes(i.condition))
+    .filter((i) => !kw || `${i.name_ja} ${i.instrument_number}`.toLowerCase().includes(kw) || checked.has(i.id))
+    .sort((a, b) => Number(checked.has(b.id)) - Number(checked.has(a.id)))
+    .map((i) => `<label>
+      <input type="checkbox" value="${esc(i.id)}"${checked.has(i.id) ? ' checked' : ''}${busy.has(i.id) ? ' disabled' : ''}>
+      ${E.typeDot(i.ownership_type)}<span style="flex:1;">${esc(i.name_ja)} <span class="eq-num">${esc(i.instrument_number)}</span></span>
+      ${busy.has(i.id) ? '<span class="acct-sub">ほかの貸出に入っています</span>' : ''}
+    </label>`).join('') || '<p class="acct-empty">該当する備品はありません</p>';
+  countPick();
+}
+function countPick() { byId('n-count').textContent = `${picked().size} 件を選択中`; }
+function openNew() {
+  ['n-borrower', 'n-reason', 'n-due', 'n-search'].forEach((id) => { byId(id).value = ''; });
+  byId('n-minor').checked = false;
+  byId('n-member').checked = false;
+  setDueRange(byId('n-due'));
+  byId('n-items').innerHTML = '';
+  renderPick();
+}
+async function addByScan(code) {
+  const { data, error } = await _sb.rpc('eq_resolve', { p_code: code });
+  if (error) return scanError(E.errMsg(error));
+  if (data.kind !== 'D' || !data.instrument) return scanError('備品の QR を読んでください');
+  const ins = data.instrument;
+  const it = S.items.find((x) => x.id === ins.id);
+  if (!it || ['disposed', 'returned'].includes(it.condition)) return scanError(`「${ins.name}」は廃棄・返却済みのため貸し出せません`);
+  if (busyItems().has(ins.id)) return scanError(`「${ins.name}」はほかの貸出に入っています`);
+  if (picked().has(ins.id)) { E.signal('dup'); flash('warn', `「${esc(ins.name)}」はもう追加しています`); return; }
+  E.signal('item');
+  byId('n-search').value = '';
+  renderPick(ins.id);
+  flash('ok', `追加しました: ${esc(ins.name)}`);
+}
+async function saveNew() {
+  const items = [...picked()];
+  const due = byId('n-due').value;
+  if (!byId('n-borrower').value.trim()) { E.toast('借りる人を入力してください', 'error'); return; }
+  if (!byId('n-reason').value.trim()) { E.toast('理由を入力してください', 'error'); return; }
+  if (!due) { E.toast('返却期限を選んでください（貸出期間は1年以内です）', 'error'); return; }
+  if (due > dueMax()) { E.toast(`貸出期間は1年以内です（返却期限は ${E.fmtDate(dueMax())} まで）`, 'error'); return; }
+  if (!items.length) { E.toast('貸し出す備品を選んでください', 'error'); return; }
+  const btn = byId('btn-n-save');
+  btn.disabled = true;
+  try {
+    const { data, error } = await _sb.rpc('eq_create_loan', {
+      p_borrower: byId('n-borrower').value, p_reason: byId('n-reason').value,
+      p_due: due, p_items: items, p_minor: byId('n-minor').checked, p_member: byId('n-member').checked,
     });
-  });
+    if (error) throw error;
+    await load();
+    await makeLink(data, false);
+    location.hash = `loan=${data}`;
+  } catch (e) {
+    E.toast(E.errMsg(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
-// ══════════════════════════════════════
-//  備品選択モード切替（一覧/コード/QR）
-// ══════════════════════════════════════
-function initSelectTabs() {
-  document.querySelectorAll('.select-tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const ctx  = btn.dataset.ctx;
-      const mode = btn.dataset.mode;
-      document.querySelectorAll(`.select-tab-btn[data-ctx="${ctx}"]`).forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      ['list','code','qr'].forEach(m => {
-        const el = document.getElementById(`${ctx}-mode-${m}`);
-        if (el) el.style.display = m === mode ? 'block' : 'none';
-      });
-    });
-  });
+// ── 入力用リンク ──
+async function makeLink(id, rerender = true) {
+  const { data, error } = await _sb.rpc('eq_loan_form_link', { p_loan: id, p_hours: 24 });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  S.links.set(id, { url: `${new URL('pledge-form.html', location.href).href}#t=${data.token}`, expires_at: data.expires_at, mode: data.mode });
+  const l = S.loans.find((x) => x.id === id);
+  if (l && data.expires_at) l.form_expires_at = data.expires_at;
+  if (rerender && S.current?.id === id) renderLoan(S.current);
 }
 
-// ══════════════════════════════════════
-//  備品一覧描画（絞り込み付き）
-// ══════════════════════════════════════
-function renderItemList(ctx) {
-  const listEl = document.getElementById(`${ctx}-item-list`);
-  if (!listEl) return;
-  const keyword = (document.getElementById(`${ctx}-search`)?.value ?? '').toLowerCase();
+// ── 1件の画面 ──
+function renderLoan(l) {
+  clearInterval(S.poll); S.poll = null;
+  scanner?.stop();
+  document.body.appendChild(byId('cam-block'));
+  byId('cam-block').hidden = true;
+  const st = stageOf(l);
+  byId('lv-no').textContent = `貸出 No.${l.loan_no}`;
+  byId('lv-name').textContent = l.borrower_name;
+  const n = STAGE_STEP[st];
+  byId('lv-stepper').innerHTML = st === 'cancelled'
+    ? '<span class="is-cancelled" style="grid-column:1/-1;">取り消し済み</span>'
+    : STEPS.map((s, i) => `<span class="${i < n ? 'is-done' : ''}${i === n ? ' is-current' : ''}">${esc(s)}</span>`).join('');
+  renderMenu(l);
+  renderSummary(l);
+  const box = byId('lv-stage');
+  if (st === 'input') stageInput(l, box);
+  else if (st === 'review') stageReview(l, box);
+  else if (st === 'handover') stageHandover(l, box);
+  else if (st === 'lent') stageLent(l, box);
+  else if (st === 'returned') box.innerHTML = `<div class="alert alert-success ln-panel"><div>返却済みです（${esc(E.fmtDateTime(l.returned_at))}）。</div></div>`;
+  else box.innerHTML = `<div class="alert alert-warning ln-panel"><div>取り消した貸出です。${l.cancel_reason ? `理由: ${esc(l.cancel_reason)}` : ''}</div></div>`;
+}
 
-  const filtered = allItems.filter(it => {
-    const text = `${it.name_ja}${it.instrument_number}${it.instrument_code ?? ''}`.toLowerCase();
-    return !keyword || text.includes(keyword);
+function renderMenu(l) {
+  const st = stageOf(l);
+  const acts = [];
+  if (['input', 'lent'].includes(st)) acts.push(['edit', st === 'lent' ? '延長（継続）する' : '期限・理由を変える']);
+  if (['handover', 'lent', 'returned'].includes(st) && !l.purged_at) acts.push(['print', '誓約書を印刷']);
+  if (['review', 'handover', 'lent'].includes(st)) acts.push(['relink', '誓約書を見るリンクを作り直す']);
+  if (['input', 'review', 'handover'].includes(st)) acts.push(['cancel', 'この貸出を取り消す']);
+  byId('lv-menu').hidden = !acts.length;
+  byId('lv-menu').open = false;
+  byId('lv-menu-list').innerHTML = acts.map(([k, label]) => `<button type="button" data-menu="${k}">${esc(label)}</button>`).join('');
+}
+
+function renderSummary(l) {
+  const lines = l.lines.map((x) => {
+    const s = x.returned_at ? '返却済み' : (x.lent_at ? '貸出中' : '引き渡し前');
+    return `${esc(x.item?.name_ja ?? '')} <span class="eq-num">${esc(x.item?.instrument_number ?? '')}</span> <span class="acct-sub" style="display:inline;">${esc(s)}</span>`;
+  }).join('<br>');
+  const changes = (l.due_changes ?? []);
+  byId('lv-summary').innerHTML = `
+    <dt>理由</dt><dd>${esc(l.reason)}</dd>
+    <dt>備品</dt><dd>${lines || '—'}</dd>
+    <dt>返却期限</dt><dd>${esc(fmtDue(l.due_date))}${changes.length ? `<span class="acct-sub">第${changes.length + 1}期（継続 ${changes.length} 回）</span>` : ''}</dd>
+    ${changes.length ? `<dt>期ごとの誓約書</dt><dd>${periodsOf(l).map((p) => `第${p.no}期 ${esc(E.fmtDate(p.start))}～${esc(E.fmtDate(p.due))} <button class="btn btn-sm btn-outline" type="button" data-print-period="${p.no}">印刷</button>`).join('<br>')}</dd>` : ''}
+    <dt>借りる人</dt><dd>${esc(l.is_minor ? '未成年（保護者の情報が必要）' : '未成年ではない')}・${esc(l.is_member ? '団員（楽器店での証明は不要）' : '団員ではない')}${['input'].includes(stageOf(l)) ? '' : '<span class="acct-sub">印を直すときは、差し戻して入力し直してもらいます</span>'}</dd>
+    ${l.signer_name ? `<dt>誓約</dt><dd>${esc(l.signer_org ?? '')} ${esc(l.signer_name)}<span class="acct-sub">${esc(E.fmtDateTime(l.agreed_at))} に同意</span></dd>` : ''}
+    ${l.guardian_name ? `<dt>保護者</dt><dd>${esc(l.guardian_name)}<span class="acct-sub">${esc(l.guardian_phone ?? '')}・${esc(l.guardian_email ?? '')}</span></dd>` : ''}
+    ${l.approved_at ? `<dt>承認</dt><dd>${esc(E.fmtDateTime(l.approved_at))}</dd>` : ''}
+    ${l.handed_over_at ? `<dt>引き渡し</dt><dd>${esc(E.fmtDateTime(l.handed_over_at))}（状態・付属品を確認済み）${l.handover_note ? `<span class="acct-sub">メモ: ${esc(l.handover_note)}</span>` : ''}</dd>` : ''}
+    ${l.return_checked_at ? `<dt>返却のチェック</dt><dd>メンテナンス ${l.return_maintenance ? 'あり' : 'なし'}・証明 ${l.is_member ? '不要（団員）' : (l.return_proof ? '確認' : 'なし')}${l.return_note ? `<span class="acct-sub">メモ: ${esc(l.return_note)}</span>` : ''}</dd>` : ''}
+    ${l.purged_at ? '<dt>個人情報</dt><dd>削除済み</dd>' : ''}`;
+}
+
+// 2. 入力（借りる人のスマホで QR を読んでもらう）
+function stageInput(l, box) {
+  const link = S.links.get(l.id);
+  const showQr = link && link.mode === 'input' && new Date(link.expires_at) > new Date();
+  const stillValid = !showQr && l.form_expires_at && !linkExpired(l);
+  box.innerHTML = `<div class="card ln-panel"><div class="card__body ln-center">
+    ${l.reject_note ? `<div class="alert alert-warning" style="text-align:left;"><div>差し戻しました（${esc(l.reject_note)}）。新しい QR で入力し直してもらってください。</div></div>` : ''}
+    ${showQr ? `
+      <p class="ln-lead">借りる人のスマホのカメラで、この QR を読んでもらってください</p>
+      <div id="lk-qr" class="ln-qr"></div>
+      <p class="form-hint">入力の期限: ${esc(E.fmtDateTime(link.expires_at))}（24時間）・入力は1回だけです</p>
+      <p class="ln-wait"><span class="ln-pulse"></span>提出を待っています（提出されると自動で次へ進みます）</p>
+      <div class="eq-manual" style="margin:var(--space-3) auto 0;">
+        <input class="form-control" id="lk-url" readonly value="${esc(link.url)}" style="text-transform:none;letter-spacing:0;font-size:12px;">
+        <button class="btn btn-outline" type="button" id="btn-lk-copy">コピー</button>
+      </div>
+      <p class="form-hint" style="margin-top:var(--space-2);">その場にいないときは、コピーしたリンクをメールなどで送ることもできます。</p>`
+    : `
+      <p class="ln-lead">${linkExpired(l) ? '入力用 QR の期限（24時間）が切れました' : '借りる人に誓約書を入力してもらいます'}</p>
+      ${stillValid ? `<p class="ln-wait"><span class="ln-pulse"></span>前に出した QR は ${esc(E.fmtDateTime(l.form_expires_at))} まで使えます。借りる人が入力中なら、このまま提出を待ってください</p>
+        <p class="form-hint">QR を出し直すと、前の QR は使えなくなります。</p>` : ''}
+      <button class="btn btn-primary btn-lg" type="button" id="btn-lk-make">${linkExpired(l) || stillValid ? '新しい入力用 QR を出す' : '入力用 QR を出す'}</button>`}
+  </div></div>`;
+  if (showQr) {
+    // eslint-disable-next-line no-undef
+    new QRCode(byId('lk-qr'), { text: link.url, width: 240, height: 240, colorDark: '#0d1b2a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+    byId('btn-lk-copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(link.url); E.toast('コピーしました', 'success'); } catch { byId('lk-url').select(); }
+    });
+  } else {
+    byId('btn-lk-make').addEventListener('click', () => {
+      if (stillValid && !confirm('前に出した QR は使えなくなります。借りる人が入力中なら、提出が失敗します。新しい QR を出しますか？')) return;
+      makeLink(l.id);
+    });
+  }
+  if (showQr || stillValid) startPolling(l.id);
+}
+function startPolling(id) {
+  clearInterval(S.poll);
+  S.poll = setInterval(async () => {
+    const { data, error } = await _sb.from('eq_loans').select('status').eq('id', id).maybeSingle();
+    if (error || !data || data.status === 'waiting') return;
+    // 応答を待つ間に別の画面・別の貸出へ移っていたら何もしない（その画面の作業を消さない）
+    const r = route();
+    if (r.view !== 'loan' || r.id !== id) return;
+    clearInterval(S.poll); S.poll = null;
+    S.links.delete(id);
+    if (data.status === 'submitted') {
+      E.signal('step');
+      E.toast('誓約書が提出されました。内容を確認してください', 'success');
+    } else {
+      E.toast('この貸出の状態が変わりました（ほかの人が操作した可能性があります）');
+    }
+    await reloadAndShow();
+  }, POLL_MS);
+}
+
+// 3. 確認（承認・差し戻し）
+function stageReview(l, box) {
+  box.innerHTML = `<div class="card ln-panel"><div class="card__body">
+    <p class="ln-lead">提出された誓約書を確認してください</p>
+    <p class="form-hint" style="margin-bottom:var(--space-3);">入力内容と同意を確かめて、問題なければ承認します。承認しただけでは備品の所在は動きません（次の「引き渡し」で移ります）。</p>
+    <div class="ln-doc">${PledgeDoc.html({ ...docData(l), qr_id: null })}</div>
+    <div class="ln-actions">
+      <button class="btn btn-primary btn-lg" type="button" id="btn-approve">承認して引き渡しへ</button>
+    </div>
+    <details class="ln-reject">
+      <summary>内容に不備があるとき（差し戻す）</summary>
+      <div class="form-group" style="margin-top:var(--space-2);"><label class="form-label" for="rv-note">差し戻す理由（団の記録用。借りる人には伝わらないので、直接伝えてください）</label>
+        <input class="form-control" id="rv-note" maxlength="200"></div>
+      <button class="btn btn-outline" type="button" id="btn-reject">差し戻して、新しい入力用 QR を出す</button>
+    </details>
+  </div></div>`;
+  byId('btn-approve').addEventListener('click', () => approve(l));
+  byId('btn-reject').addEventListener('click', () => reject(l));
+}
+async function approve(l) {
+  const btn = byId('btn-approve');
+  btn.disabled = true;
+  // 確認した提出と同じものだけ承認する（確認中に差し戻し・再提出があれば DB が止める）
+  const { error } = await _sb.rpc('eq_approve_loan', { p_loan: l.id, p_submitted_at: l.form_submitted_at });
+  btn.disabled = false;
+  // 失敗したとき（ほかの人が先に操作したなど）は、最新の状態を出し直す
+  if (error) { E.toast(E.errMsg(error), 'error'); await reloadAndShow(); return; }
+  E.toast('承認しました。続けて引き渡しをしてください', 'success');
+  await reloadAndShow();
+}
+async function reject(l) {
+  const note = byId('rv-note').value.trim();
+  if (!note) { E.toast('差し戻す理由を入力してください', 'error'); byId('rv-note').focus(); return; }
+  if (!confirm(`No.${l.loan_no} を差し戻します。入力された内容は消えます。よろしいですか？`)) return;
+  const { error } = await _sb.rpc('eq_reject_loan', { p_loan: l.id, p_note: note });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  E.toast('差し戻しました。新しい入力用 QR を出します', 'success');
+  await load();
+  await makeLink(l.id, false);
+  show();
+}
+
+// 4. 引き渡し（第5条の状態確認＋渡す備品の QR をすべて読む）
+function stageHandover(l, box) {
+  if (S.handover.loanId !== l.id) S.handover = { loanId: l.id, codes: new Map() };
+  const n = daysLeft(l);
+  box.innerHTML = `<div class="card ln-panel"><div class="card__body">
+    <p class="ln-lead">借りる人と一緒に備品を確認して、引き渡します</p>
+    ${n !== null && n < 0 ? `<div class="alert alert-warning" style="margin-bottom:var(--space-3);"><div>返却期限（${esc(E.fmtDate(l.due_date))}）を過ぎています。引き渡したあと、「…」の「延長（継続）する」で次の期を作れます。</div></div>` : ''}
+    <p class="detail-section-label">① 状態の確認（誓約書 第5条）</p>
+    <label class="eq-check"><input type="checkbox" id="ho-state"> 傷・へこみなどの状態を、借りる人と一緒に確認した</label>
+    <label class="eq-check"><input type="checkbox" id="ho-parts"> 付属品（ケース・マウスピース・ストラップなど）を、借りる人と一緒に確認した</label>
+    <div class="form-group"><label class="form-label" for="ho-note">メモ（もとからある傷・付いていない付属品など）</label>
+      <textarea class="form-control" id="ho-note" rows="2" maxlength="500"></textarea></div>
+    <p class="detail-section-label" style="margin-top:var(--space-4);">② 渡す備品の QR を読む（すべて）</p>
+    <div id="ho-cam-slot"></div>
+    <ul class="eq-checklist" id="ho-list"></ul>
+    <div class="ln-actions"><button class="btn btn-primary btn-lg" type="button" id="btn-handover" disabled></button></div>
+    <details class="ln-reject">
+      <summary>誓約書の内容に誤りが見つかったとき（差し戻す）</summary>
+      <p class="form-hint" style="margin-top:var(--space-2);">承認を取り消して入力待ちに戻します。入力された内容は消えるので、新しい入力用 QR で入力し直してもらってください。</p>
+      <div class="form-group" style="margin-top:var(--space-2);"><label class="form-label" for="rv-note">差し戻す理由（団の記録用。借りる人には伝わらないので、直接伝えてください）</label>
+        <input class="form-control" id="rv-note" maxlength="200"></div>
+      <button class="btn btn-outline" type="button" id="btn-reject">差し戻して、新しい入力用 QR を出す</button>
+    </details>
+  </div></div>`;
+  ['ho-state', 'ho-parts'].forEach((id) => byId(id).addEventListener('change', syncHandover));
+  byId('btn-handover').addEventListener('click', () => handover(l));
+  byId('btn-reject').addEventListener('click', () => reject(l));
+  placeCamera('ho-cam-slot');
+  syncHandover();
+}
+function syncHandover() {
+  const l = S.current;
+  const got = S.handover.codes;
+  byId('ho-list').innerHTML = l.lines.map((x) => `<li class="${got.has(x.instrument_id) ? 'is-done' : ''}">${esc(x.item?.name_ja ?? '')} <span class="eq-num">${esc(x.item?.instrument_number ?? '')}</span></li>`).join('');
+  const rest = l.lines.filter((x) => !got.has(x.instrument_id)).length;
+  const checks = byId('ho-state').checked && byId('ho-parts').checked;
+  const btn = byId('btn-handover');
+  btn.disabled = rest > 0 || !checks;
+  btn.textContent = rest > 0 ? `引き渡し完了（あと ${rest} 件読む）` : (checks ? '引き渡し完了（所在を貸出先へ移す）' : '引き渡し完了（①の確認にチェック）');
+}
+async function handoverScan(code) {
+  const { data, error } = await _sb.rpc('eq_resolve', { p_code: code });
+  if (error) return scanError(E.errMsg(error));
+  if (data.kind !== 'D' || !data.instrument) return scanError('備品の QR を読んでください');
+  const ins = data.instrument;
+  if (!S.current.lines.some((x) => x.instrument_id === ins.id)) return scanError(`「${ins.name}」はこの貸出に載っていません。渡す備品を確かめてください`);
+  if (S.handover.codes.has(ins.id)) { E.signal('dup'); flash('warn', `「${esc(ins.name)}」はもう読んでいます`); return; }
+  S.handover.codes.set(ins.id, code);
+  E.signal(S.handover.codes.size === S.current.lines.length ? 'step' : 'item');
+  flash('ok', `照合しました: ${esc(ins.name)}`);
+  syncHandover();
+  if (S.handover.codes.size === S.current.lines.length) scanner.stop();
+}
+async function handover(l) {
+  const btn = byId('btn-handover');
+  btn.disabled = true;
+  const { data, error } = await _sb.rpc('eq_handover_loan', {
+    p_loan: l.id, p_codes: [...S.handover.codes.values()],
+    p_state_checked: byId('ho-state').checked, p_parts_checked: byId('ho-parts').checked, p_note: byId('ho-note').value,
   });
-
-  if (!filtered.length) {
-    listEl.innerHTML = `<div style="text-align:center;padding:var(--space-4);color:var(--gray-400);font-size:var(--text-sm);">該当なし</div>`;
+  if (error) {
+    btn.disabled = false;
+    E.toast(E.errMsg(error), 'error');
+    // 読んだ QR とチェックはそのまま（同じ貸出の引き渡し画面を出し直すだけ）
+    if (!/まだ読んでいない|一緒に、傷|載っていない|備品の QR ではない/.test(E.errMsg(error))) await reloadAndShow();
     return;
   }
-
-  listEl.innerHTML = filtered.map(it =>
-    `<div class="item-select-row ${selectedItem[ctx]?.id === it.id ? 'selected' : ''}"
-       onclick="selectItem('${ctx}','${it.id}')">
-       <span class="item-select-row__num">${escHtml(fmtNum(it))}</span>
-       <span class="item-select-row__name">${escHtml(it.name_ja)}</span>
-       <span class="item-select-row__meta">
-         <span class="status-badge status-${escHtml(it.status)}">${escHtml(it.status)}</span>
-       </span>
-     </div>`
-  ).join('');
+  E.toast(`引き渡しました（備品 ${data.moved} 件を貸出先へ移しました）`, 'success');
+  S.handover = { loanId: null, codes: new Map() };
+  S.justHanded = l.id;
+  await reloadAndShow();
 }
 
-// ── コードで検索 ──
-async function lookupByCode(ctx) {
-  const inputId = `${ctx}-code-input`;
-  const code = document.getElementById(inputId)?.value.trim();
-  if (!code) { showToast('備品番号を入力してください', 'error'); return; }
-  if (!_sb)  { showToast('Supabase未接続', 'error'); return; }
-  const { data, error } = await _sb.from('instruments').select('*').eq('instrument_number', code).maybeSingle();
-  if (error || !data) { showToast('備品が見つかりませんでした', 'error'); return; }
-  selectItem(ctx, data.id, data);
+// 5. 貸出中（返却は 移動の記録で誓約書の QR を読む）
+function stageLent(l, box) {
+  const just = S.justHanded === l.id;
+  S.justHanded = null;
+  const n = daysLeft(l);
+  const dueLine = n === null ? '返却期限が入っていません。「…」の「延長（継続）する」で期限を入れてください'
+    : (n < 0 ? `返却期限（${E.fmtDate(l.due_date)}）を ${-n} 日過ぎています。借りる人に連絡してください`
+      : `返却期限は ${E.fmtDate(l.due_date)}（あと ${n} 日）です`);
+  box.innerHTML = `
+    ${just ? `<div class="alert alert-success ln-panel"><div><strong>引き渡しが完了しました。</strong><br>
+      借りる人に、誓約書のページ（入力に使ったリンク）をブックマークかスクリーンショットで保存してもらってください。返却のときに、そのページの<strong>返却用 QR</strong>を読みます。
+      <div style="margin-top:var(--space-2);"><button class="btn btn-sm btn-outline" type="button" id="btn-print-now">誓約書を印刷して渡す</button></div></div></div>` : ''}
+    <div class="card ln-panel"><div class="card__body">
+      <p class="ln-lead">貸出中です</p>
+      <p class="${n !== null && n < 0 ? 'ln-overdue' : 'form-hint'}" style="margin-bottom:var(--space-3);">${esc(dueLine)}</p>
+      <div class="ln-actions" style="justify-content:flex-start;">
+        <a class="btn btn-primary btn-lg" href="eq-scan.html#return">${QR_ICON}返却を受け付ける（誓約書の QR を読む）</a>
+      </div>
+      <p class="form-hint" style="margin-top:var(--space-3);">借りる人が誓約書の QR をなくしたとき（印刷・スクリーンショットもないとき）:
+        <a href="eq-scan.html#loan=${esc(l.id)}">この貸出を選んで返却を始める</a></p>
+    </div></div>`;
+  if (just) byId('btn-print-now').addEventListener('click', () => printPledge(l));
 }
 
-// ── 備品を選択（どの方法でも最終的にここを通す） ──
-function selectItem(ctx, id, itemData) {
-  const it = itemData ?? allItems.find(x => x.id === id);
-  if (!it) return;
-  selectedItem[ctx] = it;
-  renderItemList(ctx);
-
-  // プレビュー表示
-  document.getElementById(`${ctx}-preview`).classList.add('show');
-  document.getElementById(`${ctx}-preview-num`).textContent  = fmtNum(it);
-  document.getElementById(`${ctx}-preview-name`).textContent = it.name_ja;
-  document.getElementById(`${ctx}-preview-meta`).textContent =
-    [it.maker, it.product_name].filter(Boolean).join(' / ') +
-    `　― 現在のステータス：${it.status}`;
-
-  // フォームエリアを表示してスクロール
-  const formArea = document.getElementById(`${ctx}-form-area`);
-  formArea.style.display = 'block';
-  setTimeout(() => formArea.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-
-  // ステータスタブ：修理記録をプリフィル、選択リセット
-  if (ctx === 'status') {
-    document.getElementById('status-repair').value = it.repair_history ?? '';
-    resetChoiceGroup('status-btn-group', 'status-new-val', 'status-selected-hint');
-  }
+// ── 読み取り（作成・引き渡しで共通のカメラ） ──
+function flash(kind, html) {
+  byId('flash').innerHTML = html ? `<div class="eq-flash eq-flash--${kind}">${html}</div>` : '';
 }
-
-// ══════════════════════════════════════
-//  QRスキャン
-// ══════════════════════════════════════
-async function startScan(ctx) {
-  document.getElementById(`btn-${ctx}-qr-start`).style.display = 'none';
-  document.getElementById(`btn-${ctx}-qr-stop`).style.display  = 'inline-flex';
-  document.getElementById(`${ctx}-scan-wrap`).style.display     = 'block';
+function scanError(message) { E.signal('stop'); flash('ng', esc(message)); }
+async function onCode(raw) {
+  const code = String(raw).trim();
   try {
-    scanStreams[ctx] = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    const video  = document.getElementById(`qr-video-${ctx}`);
-    const canvas = document.getElementById(`qr-canvas-${ctx}`);
-    video.srcObject = scanStreams[ctx];
-    await video.play();
-    const c2 = canvas.getContext('2d');
-    scanTimers[ctx] = setInterval(() => {
-      if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
-      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-      c2.drawImage(video, 0, 0);
-      const img  = c2.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-      if (code?.data) {
-        stopScan(ctx);
-        // QR内容を備品番号として検索
-        const inputId = `${ctx}-code-input`;
-        const inp = document.getElementById(inputId);
-        if (inp) inp.value = code.data.trim();
-        lookupByCode(ctx);
-      }
-    }, 200);
-  } catch (e) {
-    showToast('カメラへのアクセスが拒否されました', 'error');
-    stopScan(ctx);
-  }
+    const r = route();
+    if (r.view === 'new') return await addByScan(code);
+    if (r.view === 'loan' && S.current && stageOf(S.current) === 'handover') return await handoverScan(code);
+  } catch (e) { scanError(E.errMsg(e)); }
 }
 
-function stopScan(ctx) {
-  clearInterval(scanTimers[ctx]); scanTimers[ctx] = null;
-  scanStreams[ctx]?.getTracks().forEach(t => t.stop()); scanStreams[ctx] = null;
-  document.getElementById(`${ctx}-scan-wrap`).style.display    = 'none';
-  document.getElementById(`btn-${ctx}-qr-start`).style.display = 'inline-flex';
-  document.getElementById(`btn-${ctx}-qr-stop`).style.display  = 'none';
-}
-
-// ══════════════════════════════════════
-//  ② 管理状態変更
-// ══════════════════════════════════════
-function onStatusImgSelected(event) {
-  const file = event.target.files[0];
-  if (!file || !file.type.startsWith('image/')) { showToast('画像を選択してください', 'error'); return; }
-  statusImgFile = file;
-  const reader = new FileReader();
-  reader.onload = e => {
-    document.getElementById('status-img-preview-img').src = e.target.result;
-    document.getElementById('status-img-preview').style.display = 'block';
+// ── 誓約書（借りる人が見るものと同じ。PDF はブラウザの「PDF に保存」で） ──
+function docData(l) {
+  const t = S.terms.get(l.terms_version);
+  return {
+    title: t?.title, body: t?.body, version: l.terms_version, loan_no: l.loan_no, reason: l.reason,
+    start_date: l.start_date, due_date: l.due_date, status: l.status,
+    items: l.lines.map((x) => ({ name: x.item?.name_ja ?? '', number: x.item?.instrument_number ?? '' })),
+    signer: { org: l.signer_org, name: l.signer_name, email: l.signer_email, phone: l.signer_phone, address: l.signer_address },
+    is_minor: l.is_minor, is_member: l.is_member,
+    guardian: l.is_minor ? { name: l.guardian_name, phone: l.guardian_phone, email: l.guardian_email } : null,
+    agree_guardian: l.agree_guardian,
+    periods: periodsOf(l),
+    agree_repair: l.agree_repair, agree_maintenance: l.agree_maintenance, agreed_at: l.agreed_at,
+    approved_at: l.approved_at, qr_id: S.qrs.get(l.place_id)?.id,
   };
-  reader.readAsDataURL(file);
+}
+function printPledge(l, period) {
+  let area = byId('eq-print-area');
+  if (!area) { area = document.createElement('div'); area.id = 'eq-print-area'; document.body.appendChild(area); }
+  area.innerHTML = PledgeDoc.html({ ...docData(l), period });
+  PledgeDoc.drawQr(area);
+  E.printArea();
 }
 
-function clearStatusImg() {
-  statusImgFile = null;
-  document.getElementById('status-img-input').value = '';
-  document.getElementById('status-img-preview').style.display = 'none';
-  document.getElementById('status-img-preview-img').src = '';
-}
-
-async function saveStatus() {
-  const it = selectedItem.status;
-  if (!it) { showToast('備品を選択してください', 'error'); return; }
-  const newStatus = document.getElementById('status-new-val').value;
-  if (!newStatus) { showToast('ステータスを選択してください', 'error'); return; }
-  if (!_sb) { showToast('Supabase未接続', 'error'); return; }
-
-  const btn = document.getElementById('btn-status-save');
-  btn.disabled = true; btn.textContent = '更新中…';
-
-  const payload = {
-    status:         newStatus,
-    repair_history: document.getElementById('status-repair').value.trim() || it.repair_history || null,
-  };
-
-  if (statusImgFile) {
-    const ext  = (statusImgFile.name.split('.').pop() || 'jpg').toLowerCase();
-    const path = `${it.instrument_number}_${Date.now()}.${ext}`;
-    const { error: upErr } = await _sb.storage.from('instruments')
-      .upload(path, statusImgFile, { cacheControl: '3600', upsert: true });
-    if (!upErr) {
-      if (it.image_path) await _sb.storage.from('instruments').remove([it.image_path]);
-      payload.image_path = path;
-    } else {
-      showToast(`画像アップロード失敗: ${upErr.message}`, 'error');
-    }
+// ── 期限・理由／取り消し／リンクの作り直し ──
+function openEditLoan(l) {
+  S.editing = l;
+  const lent = l.status === 'active';
+  byId('ed-reason').value = l.reason;
+  byId('ed-reason').disabled = lent;
+  byId('ed-due').value = l.due_date ?? '';
+  setDueRange(byId('ed-due'), lent);
+  byId('ed-title').textContent = lent ? '延長（継続）する' : '期限・理由の変更';
+  if (lent) {
+    // 次の期: 今の返却期限の翌日から1年以内（DB と同じ）。今の期限より後・今日以降
+    // 期限を過ぎてから延長するときは今日から（DB と同じ）
+    const nextStart = [l.due_date ? addDays(l.due_date, 1) : E.todayStr(), E.todayStr()].sort()[1];
+    const max = addDays(addYears(nextStart, 1), -1);
+    byId('ed-due').min = [nextStart, E.todayStr()].sort()[1];
+    byId('ed-due').max = max;
+    byId('ed-due').value = '';
+    S.editing.nextStart = nextStart; S.editing.nextMax = max;
   }
-
-  const { error } = await _sb.from('instruments').update(payload).eq('id', it.id);
-  btn.disabled = false; btn.textContent = '状態を更新する';
-
-  if (error) {
-    console.error('[HighasuiDX] saveStatus:', error);
-    showToast(`更新失敗: ${error.message}`, 'error'); return;
-  }
-
-  Object.assign(it, payload);
-  const idx = allItems.findIndex(x => x.id === it.id);
-  if (idx !== -1) Object.assign(allItems[idx], payload);
-
-  showToast('ステータスを更新しました', 'success');
-  clearStatusImg();
-  document.getElementById('status-form-area').style.display = 'none';
-  document.getElementById('status-preview').classList.remove('show');
-  selectedItem.status = null;
-  resetChoiceGroup('status-btn-group', 'status-new-val', 'status-selected-hint');
-  renderItemList('status');
-  loadRecentRecords();
-  updateSummaryStats();
-  closeModal('modal-status');
+  // 未成年・団員の印は入力待ちのときだけ変えられる（同意した内容と違ってしまうため）
+  byId('ed-flags').hidden = lent;
+  byId('ed-minor').checked = !!l.is_minor;
+  byId('ed-member').checked = !!l.is_member;
+  byId('ed-hint').textContent = lent
+    ? `第${periodsOf(l).length + 1}期として、${E.fmtDate(S.editing.nextStart)} から ${E.fmtDate(S.editing.nextMax)} までの返却期限を選んでください（1年以内・第2条）。今の期（第${periodsOf(l).length}期）の誓約書もそのまま残ります。保存したあと、新しい期の誓約書を印刷して借りる人に渡してください。`
+    : '';
+  openModal('modal-edit');
+}
+async function saveEditLoan() {
+  const due = byId('ed-due').value;
+  if (!due) { E.toast('返却期限を選んでください（貸出期間は1年以内です）', 'error'); return; }
+  const lent = S.editing.status === 'active';
+  if (!lent && due > dueMax()) { E.toast(`返却期限は ${E.fmtDate(dueMax())} までです（1年以内）`, 'error'); return; }
+  if (lent && due > S.editing.nextMax) { E.toast(`1回の延長（継続）は ${E.fmtDate(S.editing.nextMax)} までです（1年以内）`, 'error'); return; }
+  const { error } = await _sb.rpc('eq_update_loan', { p_loan: S.editing.id, p_reason: byId('ed-reason').value, p_due: due,
+    p_minor: lent ? null : byId('ed-minor').checked, p_member: lent ? null : byId('ed-member').checked });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  closeModal('modal-edit');
+  E.toast('保存しました', 'success');
+  const id = S.editing.id, changed = lent && due !== S.editing.due_date;
+  await reloadAndShow();
+  // 延長・短縮したら、新しい期間の誓約書を印刷して渡す（誓約書 第2条の「追加で発行する書類」）
+  const l = S.loans.find((x) => x.id === id);
+  if (changed && l && confirm(`第${periodsOf(l).length}期に延長（継続）しました。新しい期の誓約書を印刷して、借りる人に渡しますか？（前の期の誓約書も残っています）`)) printPledge(l);
+}
+async function cancelLoan(l) {
+  const reason = prompt(`No.${l.loan_no}（${l.borrower_name}）を取り消します。理由を入力してください`);
+  if (reason === null) return;
+  const { error } = await _sb.rpc('eq_cancel_loan', { p_loan: l.id, p_reason: reason });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  E.toast('取り消しました', 'success');
+  await reloadAndShow();
+}
+async function relink(l) {
+  if (!confirm(`No.${l.loan_no} の誓約書を見るリンクを作り直します。前のリンクは使えなくなります（リンクが漏れたときなどに使います）。よろしいですか？`)) return;
+  const { data, error } = await _sb.rpc('eq_loan_form_link', { p_loan: l.id, p_hours: 24 });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  const url = `${new URL('pledge-form.html', location.href).href}#t=${data.token}`;
+  try { await navigator.clipboard.writeText(url); E.toast('新しいリンクをコピーしました。借りる人に送ってください', 'success'); }
+  catch { prompt('新しいリンクです。コピーして借りる人に送ってください', url); }
 }
 
-// ── 管理状態変更モーダルを開く（毎回選択状態をリセット） ──
-function openStatusModal() {
-  document.getElementById('status-search').value = '';
-  selectedItem.status = null;
-  document.getElementById('status-preview').classList.remove('show');
-  document.getElementById('status-form-area').style.display = 'none';
-  resetChoiceGroup('status-btn-group', 'status-new-val', 'status-selected-hint');
-  document.getElementById('status-repair').value = '';
-  clearStatusImg();
-  renderItemList('status');
-  openModal('modal-status');
-}
-
-// ── 貸出・借用登録モーダルを開く（毎回選択状態をリセット） ──
-function openLendModal() {
-  document.getElementById('lend-search').value = '';
-  selectedItem.lend = null;
-  document.getElementById('lend-preview').classList.remove('show');
-  document.getElementById('lend-form-area').style.display = 'none';
-  resetChoiceGroup('lend-type-btn-group', 'lend-type-val', 'lend-type-hint');
-  document.getElementById('lend-borrower').value = '';
-  document.getElementById('lend-due').value = '';
-  document.getElementById('lend-memo').value = '';
-  const startEl = document.getElementById('lend-start');
-  if (startEl) startEl.valueAsDate = new Date();
-  renderItemList('lend');
-  openModal('modal-lend');
-}
-
-// ══════════════════════════════════════
-//  ③ 貸出・借用登録
-// ══════════════════════════════════════
-async function saveLending() {
-  const it = selectedItem.lend;
-  if (!it) { showToast('備品を選択してください', 'error'); return; }
-
-  const lendType = document.getElementById('lend-type-val').value;
-  const borrower = document.getElementById('lend-borrower').value.trim();
-  const startVal = document.getElementById('lend-start').value;
-  const dueRaw   = document.getElementById('lend-due').value;
-  const memo     = document.getElementById('lend-memo').value.trim();
-
-  if (!lendType) { showToast('種別を選択してください', 'error'); return; }
-  if (!borrower) { showToast('借用者・貸出先を入力してください', 'error'); return; }
-  if (!startVal) { showToast('開始日を入力してください', 'error'); return; }
-  if (!_sb)      { showToast('Supabase未接続', 'error'); return; }
-
-  const btn = document.getElementById('btn-lend-save');
-  btn.disabled = true; btn.textContent = '登録中…';
-
-  // 重複しないコードを最大3回試みる
-  let newCode = null;
-  for (let i = 0; i < 3; i++) {
-    const candidate = genLendingCode();
-    const { data: dup, error: dupErr } = await _sb
-      .from('instrument_lending_records')
-      .select('id')
-      .eq('lending_code', candidate)
-      .maybeSingle();
-    // dupErr はレコードなし(PGRST116)以外のエラー
-    if (!dup) { newCode = candidate; break; }
-  }
-  if (!newCode) {
-    btn.disabled = false; btn.textContent = '登録して貸出コードを発行';
-    showToast('コードの発行に失敗しました。再度お試しください。', 'error'); return;
-  }
-
-  const sessionUser = getSessionUser();
-  const dueDate     = dueRaw && dueRaw.trim() !== '' ? dueRaw : null;
-
-  const payload = {
-    instrument_id:  it.id,
-    lending_code:   newCode,
-    lending_type:   lendType,
-    borrower_name:  borrower,
-    start_date:     startVal,
-    due_date:       dueDate,
-    memo:           memo || null,
-    returned:       false,
-    created_by:     sessionUser?.id ?? null,
-  };
-
-  const { error: insErr } = await _sb
-    .from('instrument_lending_records')
-    .insert(payload);
-
-  if (insErr) {
-    btn.disabled = false; btn.textContent = '登録して貸出コードを発行';
-    console.error('[HighasuiDX] lending insert error:', insErr);
-    showToast(`登録失敗: ${insErr.message}`, 'error'); return;
-  }
-
-  issuedCode = newCode;
-
-  // instruments ステータス更新
-  const { error: updErr } = await _sb.from('instruments').update({ status: lendType }).eq('id', it.id);
-  if (!updErr) {
-    it.status = lendType;
-    const idx = allItems.findIndex(x => x.id === it.id);
-    if (idx !== -1) allItems[idx].status = lendType;
-  }
-
-  btn.disabled = false; btn.textContent = '登録して貸出コードを発行';
-
-  // モーダル表示（貸出登録モーダルを閉じてからコード発行モーダルを開く）
-  document.getElementById('modal-code-display').textContent = issuedCode;
-  document.getElementById('modal-code-summary').innerHTML =
-    `<strong>${escHtml(it.name_ja)}</strong>（${escHtml(fmtNum(it))}）<br>
-     種別：${escHtml(lendType)}<br>
-     借用者・貸出先：${escHtml(borrower)}<br>
-     開始日：${escHtml(fmtDate(startVal))}${dueDate ? `　返却期日：${escHtml(fmtDate(dueDate))}` : ''}`;
-
-  closeModal('modal-lend');
-  openModal('modal-lending-code');
-
-  // フォームリセット
-  document.getElementById('lend-form-area').style.display = 'none';
-  document.getElementById('lend-preview').classList.remove('show');
-  resetChoiceGroup('lend-type-btn-group', 'lend-type-val', 'lend-type-hint');
-  document.getElementById('lend-borrower').value = '';
-  document.getElementById('lend-due').value = '';
-  document.getElementById('lend-memo').value = '';
-  document.getElementById('lend-start').valueAsDate = new Date();
-  selectedItem.lend = null;
-  renderItemList('lend');
-}
-
-function copyLendingCode() {
-  if (!issuedCode) return;
-  navigator.clipboard.writeText(issuedCode)
-    .then(() => showToast('コードをコピーしました', 'success'))
-    .catch(() => showToast('コピー失敗', 'error'));
-}
-
-// ══════════════════════════════════════
-//  ④ 返却処理
-// ══════════════════════════════════════
-async function lookupReturnCode() {
-  const code = (document.getElementById('return-code-input').value ?? '').trim().toUpperCase();
-  if (!code) { showToast('貸出コードを入力してください', 'error'); return; }
-  if (!_sb)  { showToast('Supabase未接続', 'error'); return; }
-
-  const { data, error } = await _sb
-    .from('instrument_lending_records')
-    .select('*, instruments(name_ja, part_category, ownership_type, part_seq, overall_seq)')
-    .eq('lending_code', code)
-    .maybeSingle();
-
-  document.getElementById('return-result-area').style.display = 'none';
-  document.getElementById('return-done-area').style.display   = 'none';
-
-  if (error || !data) { showToast('該当する貸出コードが見つかりません', 'error'); return; }
-  if (data.returned)  { showToast('このコードはすでに返却処理済みです', 'error'); return; }
-
-  returnRecord = data;
-  const it         = data.instruments;
-  const itemNum    = it ? fmtNum(it) : '—';
-  const today      = new Date();
-  const isOverdue  = data.due_date && new Date(data.due_date + 'T00:00:00') < today;
-
-  document.getElementById('return-record-info').innerHTML = `
-    <dl style="display:grid;grid-template-columns:100px 1fr;gap:var(--space-2) var(--space-4);font-size:var(--text-sm);">
-      <dt style="color:var(--gray-500);">貸出コード</dt>
-      <dd style="font-family:var(--font-numeric);font-weight:700;color:var(--navy-800);">${escHtml(code)}</dd>
-      <dt style="color:var(--gray-500);">備品名</dt>
-      <dd style="font-weight:600;color:var(--navy-800);">${escHtml(it?.name_ja ?? '—')}（${escHtml(itemNum)}）</dd>
-      <dt style="color:var(--gray-500);">種別</dt>
-      <dd>${escHtml(data.lending_type)}</dd>
-      <dt style="color:var(--gray-500);">借用者</dt>
-      <dd>${escHtml(data.borrower_name)}</dd>
-      <dt style="color:var(--gray-500);">開始日</dt>
-      <dd>${escHtml(fmtDate(data.start_date))}</dd>
-      <dt style="color:var(--gray-500);">返却期日</dt>
-      <dd class="${isOverdue ? 'overdue' : ''}">${escHtml(fmtDate(data.due_date))}${isOverdue ? ' ⚠ 超過' : ''}</dd>
-    </dl>`;
-  document.getElementById('return-result-area').style.display = 'block';
-}
-
-async function confirmReturn() {
-  if (!returnRecord || !_sb) return;
-  const btn = document.getElementById('btn-return-confirm');
-  btn.disabled = true; btn.textContent = '処理中…';
-
-  const { error: recErr } = await _sb
-    .from('instrument_lending_records')
-    .update({ returned: true, returned_at: new Date().toISOString() })
-    .eq('id', returnRecord.id);
-
-  if (recErr) {
-    btn.disabled = false; btn.textContent = '返却を確定する';
-    showToast(`返却処理失敗: ${recErr.message}`, 'error'); return;
-  }
-
-  // 備品ステータス → 返却済
-  await _sb.from('instruments').update({ status: '返却済' }).eq('id', returnRecord.instrument_id);
-  const idx = allItems.findIndex(x => x.id === returnRecord.instrument_id);
-  if (idx !== -1) allItems[idx].status = '返却済';
-
-  btn.disabled = false; btn.textContent = '返却を確定する';
-
-  document.getElementById('return-done-msg').textContent =
-    `${returnRecord.instruments?.name_ja ?? '—'} / ${returnRecord.borrower_name} の返却が完了しました。`;
-  document.getElementById('return-result-area').style.display = 'none';
-  document.getElementById('return-done-area').style.display   = 'block';
-  returnRecord = null;
-
-  loadLendingList();
-  loadRecentRecords();
-  updateSummaryStats();
-}
-
-function clearReturnSearch() {
-  document.getElementById('return-code-input').value = '';
-  document.getElementById('return-result-area').style.display = 'none';
-  returnRecord = null;
-}
-
-function resetReturnPanel() {
-  document.getElementById('return-code-input').value = '';
-  document.getElementById('return-result-area').style.display = 'none';
-  document.getElementById('return-done-area').style.display   = 'none';
-  returnRecord = null;
-}
-
-// ══════════════════════════════════════
-//  直近記録・貸出中一覧
-// ══════════════════════════════════════
-async function loadRecentRecords() {
-  const tbody = document.getElementById('recent-tbody');
-  if (!_sb) { tbody.innerHTML = noRow(7, 'Supabase未接続'); return; }
-
-  const { data, error } = await _sb
-    .from('instrument_lending_records')
-    .select('id, lending_code, lending_type, borrower_name, due_date, returned, instrument_id, instruments(name_ja, part_category, ownership_type, part_seq, overall_seq, instrument_number)')
-    .order('created_at', { ascending: false })
-    .limit(20);
-
-  if (error) { tbody.innerHTML = noRow(7, `取得失敗: ${error.message}`); return; }
-  if (!data || data.length === 0) { tbody.innerHTML = noRow(7, '記録がありません'); return; }
-
-  const today = new Date();
-  tbody.innerHTML = data.map(r => {
-    const it        = r.instruments;
-    const numStr    = it ? fmtNum(it) : '—';
-    const isOverdue = !r.returned && r.due_date && new Date(r.due_date + 'T00:00:00') < today;
-    const badge     = r.returned
-      ? '<span class="status-badge status-返却済">返却済</span>'
-      : `<span class="status-badge status-${escHtml(r.lending_type)}">${escHtml(r.lending_type)}</span>`;
-    return `<tr>
-      <td style="font-family:var(--font-numeric);font-size:var(--text-xs);color:var(--gray-500);">${escHtml(r.lending_code)}</td>
-      <td style="font-weight:600;color:var(--navy-800);">${escHtml(it?.name_ja ?? '—')}</td>
-      <td class="col-hide" style="font-size:var(--text-xs);color:var(--gray-400);">${escHtml(numStr)}</td>
-      <td>${badge}</td>
-      <td style="font-size:var(--text-sm);">${escHtml(r.borrower_name)}</td>
-      <td style="font-size:var(--text-sm);${isOverdue ? 'color:var(--danger);font-weight:700;' : ''}">${fmtDate(r.due_date)}${isOverdue ? ' ⚠' : ''}</td>
-      <td>${r.returned
-        ? '<span style="font-size:var(--text-xs);color:var(--gray-400);">返却済</span>'
-        : `<button class="btn btn-sm btn-outline" onclick="quickReturn('${escHtml(r.id)}','${escHtml(r.lending_code)}','${escHtml(r.instrument_id)}')">返却</button>`
-      }</td>
-    </tr>`;
-  }).join('');
-}
-
-async function quickReturn(recordId, code, instrumentId) {
-  if (!confirm(`貸出コード「${code}」を返却済みにしますか？`)) return;
-  if (!_sb) return;
-  const { error } = await _sb
-    .from('instrument_lending_records')
-    .update({ returned: true, returned_at: new Date().toISOString() })
-    .eq('id', recordId);
-  if (error) { showToast('返却失敗: ' + error.message, 'error'); return; }
-  await _sb.from('instruments').update({ status: '返却済' }).eq('id', instrumentId);
-  const idx = allItems.findIndex(x => x.id === instrumentId);
-  if (idx !== -1) allItems[idx].status = '返却済';
-  showToast('返却済みにしました', 'success');
-  loadRecentRecords();
-  loadLendingList();
-  updateSummaryStats();
-}
-
-async function loadLendingList() {
-  const tbody = document.getElementById('lending-list-tbody');
-  if (!_sb) { tbody.innerHTML = noRow(6, 'Supabase未接続'); return; }
-
-  const { data, error } = await _sb
-    .from('instrument_lending_records')
-    .select('lending_code, lending_type, borrower_name, due_date, instruments(name_ja, part_category, ownership_type, part_seq, overall_seq)')
-    .eq('returned', false)
-    .order('due_date', { ascending: true, nullsFirst: false });
-
-  if (error) { tbody.innerHTML = noRow(6, `取得失敗: ${error.message}`); return; }
-  if (!data || data.length === 0) { tbody.innerHTML = noRow(6, '貸出・借用中の備品はありません'); return; }
-
-  const today = new Date();
-  tbody.innerHTML = data.map(r => {
-    const it        = r.instruments;
-    const isOverdue = r.due_date && new Date(r.due_date + 'T00:00:00') < today;
-    return `<tr>
-      <td style="font-family:var(--font-numeric);font-size:var(--text-xs);font-weight:600;color:var(--navy-800);">${escHtml(r.lending_code)}</td>
-      <td style="font-weight:600;color:var(--navy-800);">${escHtml(it?.name_ja ?? '—')}</td>
-      <td><span class="status-badge status-${escHtml(r.lending_type)}">${escHtml(r.lending_type)}</span></td>
-      <td style="font-size:var(--text-sm);">${escHtml(r.borrower_name)}</td>
-      <td style="font-size:var(--text-sm);${isOverdue ? 'color:var(--danger);font-weight:700;' : ''}">${fmtDate(r.due_date)}${isOverdue ? ' ⚠ 超過' : ''}</td>
-      <td><button class="btn btn-sm btn-outline" onclick="prefillReturn('${escHtml(r.lending_code)}')">返却処理</button></td>
-    </tr>`;
-  }).join('');
-}
-
-function prefillReturn(code) {
-  document.querySelector('.il-tab[data-tab="return"]')?.click();
-  const input = document.getElementById('return-code-input');
-  if (input) { input.value = code; lookupReturnCode(); }
-}
-
-// ══════════════════════════════════════
-//  統計カード
-// ══════════════════════════════════════
-async function updateSummaryStats() {
-  if (!_sb) return;
-  const [lendRes, repairRes] = await Promise.all([
-    _sb.from('instrument_lending_records').select('id, due_date').eq('returned', false),
-    _sb.from('instruments').select('id', { count: 'exact', head: true }).eq('status', '修理中'),
-  ]);
-  const records      = lendRes.data ?? [];
-  const today        = new Date();
-  const lendingCount = records.length;
-  const overdueCount = records.filter(r => r.due_date && new Date(r.due_date + 'T00:00:00') < today).length;
-  const repairCount  = repairRes.count ?? 0;
-
-  document.getElementById('stat-lending').textContent = lendingCount;
-  document.getElementById('stat-overdue').textContent = overdueCount;
-  document.getElementById('stat-repair').textContent  = repairCount;
-  document.getElementById('stat-overdue').style.color = overdueCount > 0 ? 'var(--danger)' : 'var(--navy-800)';
-}
-
-// ── 空行ヘルパー ──
-function noRow(colspan, msg) {
-  return `<tr><td colspan="${colspan}" style="text-align:center;padding:var(--space-8);color:var(--gray-500);">${escHtml(msg)}</td></tr>`;
-}
-
-// ══════════════════════════════════════
-//  データ読み込み
-// ══════════════════════════════════════
-async function loadAllItems() {
-  if (!_sb) return;
-  const { data, error } = await _sb.from('instruments').select('*').order('part_category').order('overall_seq');
-  if (error) { console.warn('[HighasuiDX] instruments取得失敗', error.message); return; }
-  allItems = data ?? [];
-  renderItemList('status');
-  renderItemList('lend');
-}
-
-// ══════════════════════════════════════
-//  初期化
-// ══════════════════════════════════════
 document.addEventListener('DOMContentLoaded', async () => {
+  E.renderWorkNav('instrument-lending');   // 備品管理の作業の切り替え（画面の上）
+  if (!_sb || !getSessionUser()) return;
+  if (!E.isManager()) { byId('no-perm').hidden = false; return; }
 
-  // タブ・選択モード
-  initTabs();
-  initSelectTabs();
-
-  // 管理・貸出登録タブ：モーダル起動ボタン
-  document.getElementById('btn-open-status-modal')?.addEventListener('click', openStatusModal);
-  document.getElementById('btn-open-lend-modal')?.addEventListener('click', openLendModal);
-
-  // choice-btn グループ初期化
-  initChoiceGroup('status-btn-group',    'status-new-val',  'status-selected-hint', 'status-selected-label');
-  initChoiceGroup('lend-type-btn-group', 'lend-type-val',   'lend-type-hint',        'lend-type-label');
-
-  // 検索絞り込み
-  document.getElementById('status-search')?.addEventListener('input', () => renderItemList('status'));
-  document.getElementById('lend-search')?.addEventListener('input',   () => renderItemList('lend'));
-
-  // コード検索
-  document.getElementById('btn-status-code-search')?.addEventListener('click', () => lookupByCode('status'));
-  document.getElementById('btn-lend-code-search')?.addEventListener('click',   () => lookupByCode('lend'));
-  document.getElementById('status-code-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') lookupByCode('status'); });
-  document.getElementById('lend-code-input')?.addEventListener('keydown',   e => { if (e.key === 'Enter') lookupByCode('lend'); });
-
-  // QRスキャン
-  document.getElementById('btn-status-qr-start')?.addEventListener('click', () => startScan('status'));
-  document.getElementById('btn-status-qr-stop')?.addEventListener('click',  () => stopScan('status'));
-  document.getElementById('btn-lend-qr-start')?.addEventListener('click',   () => startScan('lend'));
-  document.getElementById('btn-lend-qr-stop')?.addEventListener('click',    () => stopScan('lend'));
-
-  // 画像選択
-  document.getElementById('status-img-input')?.addEventListener('change', onStatusImgSelected);
-
-  // 状態更新・貸出保存
-  document.getElementById('btn-status-save')?.addEventListener('click', saveStatus);
-  document.getElementById('btn-lend-save')?.addEventListener('click', saveLending);
-
-  // 開始日デフォルト
-  const startEl = document.getElementById('lend-start');
-  if (startEl) startEl.valueAsDate = new Date();
-
-  // 返却処理
-  document.getElementById('btn-return-lookup')?.addEventListener('click', lookupReturnCode);
-  document.getElementById('return-code-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') lookupReturnCode(); });
-  document.getElementById('btn-return-confirm')?.addEventListener('click', confirmReturn);
-  document.getElementById('btn-reload-lending')?.addEventListener('click', loadLendingList);
-  document.getElementById('btn-reload-recent')?.addEventListener('click',  loadRecentRecords);
-
-  // 貸出コードモーダル「閉じる」
-  document.getElementById('btn-code-modal-close')?.addEventListener('click', () => {
-    closeModal('modal-lending-code');
-    loadLendingList();
-    loadRecentRecords();
-    updateSummaryStats();
+  scanner = E.createScanner({ video: byId('video'), canvas: byId('canvas'), onCode, onState: (on) => { byId('camera-off').hidden = on; } });
+  byId('btn-camera').addEventListener('click', () => scanner.start());
+  byId('manual-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const v = byId('manual-code').value.trim();
+    if (!v) return;
+    byId('manual-code').value = '';
+    await onCode(v);
   });
+  byId('btn-n-scan').addEventListener('click', () => {
+    if (byId('cam-block').hidden) placeCamera('n-cam-slot'); else stopWork();
+  });
+  byId('btn-n-save').addEventListener('click', saveNew);
+  byId('btn-ed-save').addEventListener('click', saveEditLoan);
+  byId('n-search').addEventListener('input', () => renderPick());
+  byId('n-items').addEventListener('change', countPick);
+  byId('tabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tab]');
+    if (!b) return;
+    S.tab = b.dataset.tab;
+    document.querySelectorAll('#tabs .acct-tab').forEach((x) => x.classList.toggle('active', x === b));
+    renderList();
+  });
+  // カードのどこを押しても、その貸出を開く（ボタンはそれぞれのリンク先へ）
+  byId('list').addEventListener('click', (ev) => {
+    if (ev.target.closest('a')) return;
+    const c = ev.target.closest('[data-open]');
+    if (c) location.hash = `loan=${c.dataset.open}`;
+  });
+  byId('lv-menu-list').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-menu]');
+    const l = S.current;
+    if (!b || !l) return;
+    byId('lv-menu').open = false;
+    if (b.dataset.menu === 'edit') openEditLoan(l);
+    if (b.dataset.menu === 'print') printPledge(l);
+    if (b.dataset.menu === 'relink') relink(l);
+    if (b.dataset.menu === 'cancel') cancelLoan(l);
+  });
+  byId('lv-summary').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-print-period]');
+    if (b && S.current) printPledge(S.current, Number(b.dataset.printPeriod));
+  });
+  window.addEventListener('hashchange', show);
+  window.addEventListener('pagehide', stopWork);
 
-  // データ読み込み
-  await loadAllItems();
-  await Promise.all([loadRecentRecords(), loadLendingList(), updateSummaryStats()]);
+  byId('btn-new').hidden = false;
+  await reloadAndShow();
 });
 </script>
 </body>

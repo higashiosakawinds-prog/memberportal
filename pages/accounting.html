@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>会計管理 — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">ACCOUNTING · ADMIN</p>
+        <h1 class="page-header__title">会計管理</h1>
+      </div>
+    </div>
+    <p class="acct-asof"><span id="asof"></span><button class="acct-asof__btn" id="btn-reload" type="button">更新</button></p>
+
+    <div id="no-access" class="alert alert-warning" hidden></div>
+    <div id="load-error" class="alert alert-warning" hidden></div>
+
+    <div id="hub-body" class="acct-hub2" hidden>
+      <!-- ① お金の状況（Q1） -->
+      <section class="acct-box">
+        <h2 class="acct-box__title">お金の状況 <span class="acct-box__hint">押すとその一覧へ</span></h2>
+        <div id="flows"></div>
+        <p class="acct-legend"><span class="acct-chip--act">赤</span> 会計委員の作業待ち　<span class="acct-chip--wait">黄</span> 相手（団員）待ち　<span class="acct-chip--done">灰</span> 済み</p>
+      </section>
+
+      <!-- 団費を受け取る（11/25 追加: 練習日に現金の団費をすぐ記録できるように。押すとカメラが開く） -->
+      <a class="acct-receive-btn" href="cash-desk.html#receive" data-qr-icon>
+        <span class="acct-receive-btn__main"><b>団費を受け取る</b><small>団員の QR を読んで、現金の団費を記録します</small></span>
+        <span class="acct-receive-btn__go" aria-hidden="true">›</span>
+      </a>
+
+      <!-- ② 今やること（Q2） -->
+      <p class="acct-eyebrow">今やること</p>
+      <div id="todo"></div>
+
+      <!-- ③ 締めの進み具合（Q3: 25日〜翌月7日だけ最初から開く） -->
+      <details class="acct-fold" id="steps-fold">
+        <summary>
+          <span class="acct-fold__sum">
+            <b id="steps-title">月の締め</b> <span class="acct-fold__note" id="steps-progress"></span>
+            <span class="acct-prog" id="steps-bar" aria-hidden="true"></span>
+          </span>
+        </summary>
+        <div class="acct-fold__body">
+          <p class="form-hint" id="steps-lead"></p>
+          <ol class="acct-steps2" id="steps"></ol>
+        </div>
+      </details>
+
+      <!-- ④ ほかの作業（Q2: 0件の作業もここ） -->
+      <details class="acct-fold" id="others-fold">
+        <summary><span class="acct-fold__sum"><b>ほかの作業</b></span></summary>
+        <div class="acct-fold__body" id="others"></div>
+      </details>
+    </div>
+
+  </main>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/accounting.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  会計管理（入口・v2.00 会計詳細設計 §20 → M5 で見直し）
+//    ①お金の状況（申請・団費・返金の3つの流れ）②今やること（件数があるものだけ）
+//    ③締めの進み具合（25日〜翌月7日は開く）④ほかの作業（畳む）
+//    件数は表示のためだけ。実際の権限・業務ルールはすべて DB（RPC・RLS）で判定している
+//    手順は「残っているもの」を見せるだけで、締めの条件（DB）は変えない（Q7）
+// ════════════════════════════════════════════════════════════
+const A = Accounting;
+const esc = escHtml;
+const ME = A.me();
+const TODAY = A.todayStr();
+const CUR = TODAY.slice(0, 7);
+const byId = (id) => document.getElementById(id);
+const S = { entries: [], refunds: [], payments: [], refPayments: [], monthPayments: [], periods: [], members: [], monthStatus: [] };
+
+async function loadAll() {
+  byId('load-error').hidden = true;
+  try {
+    const [en, rf, pa, pe, mem] = await Promise.all([
+      _sb.from('acct_entries_view').select('id,status,funding,reimb_status,payer_id,entry_date,amount,source_type')
+        .or('status.eq.pending,reimb_status.eq.unsettled'),
+      // 件数に要る分だけを読む（全期間は読まない。Supabase は1回に1000行まで）
+      _sb.from('dues_refunds').select('id,member_id,kind,month,status,ledger_entry_id,payment_id,source,created_by')
+        .or('status.eq.pending,and(status.eq.paid,ledger_entry_id.is.null)'),
+      _sb.from('dues_payments').select('id,status,member_id')
+        .or('status.eq.reported,and(status.eq.confirmed,ledger_entry_id.is.null,legacy.eq.false)'),
+      _sb.from('acct_periods').select('month,status'),
+      _sb.from('profiles').select('id,payment_method'),
+    ]);
+    const err = [en, rf, pa, pe, mem].find((r) => r.error)?.error;
+    if (err) throw err;
+    S.entries = en.data ?? [];
+    S.refunds = rf.data ?? [];
+    S.payments = pa.data ?? [];
+    S.periods = pe.data ?? [];
+    S.members = mem.data ?? [];
+    S.target = closingMonth();
+    // 返金が参照している支払い（確定済みかを見る）と、締める月のクレジットの記録
+    const payIds = [...new Set(S.refunds.filter((r) => r.status === 'pending' && r.payment_id).map((r) => r.payment_id))];
+    const [rp, mp, st] = await Promise.all([
+      payIds.length ? _sb.from('dues_payments').select('id,status').in('id', payIds) : { data: [] },
+      S.target ? _sb.from('dues_payments').select('member_id,status').eq('charge_month', S.target).in('status', ['confirmed', 'reported']) : { data: [] },
+      S.target ? _sb.rpc('dues_status', { p_from: S.target, p_to: S.target }) : { data: [] },
+    ]);
+    const err2 = [rp, mp, st].find((r) => r.error)?.error;
+    if (err2) throw err2;
+    S.refPayments = rp.data ?? [];
+    S.monthPayments = mp.data ?? [];
+    S.monthStatus = st.data ?? [];
+  } catch (e) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（「更新」でもう一度読み込みます）`;
+    byId('hub-body').hidden = true;   // 空のカードを見せない
+    throw e;
+  }
+  byId('hub-body').hidden = false;
+  render();
+  refreshSidebarCounts(true);   // サイドバーの件数の印を最新にする
+}
+
+// 締める月: 締め済みの最後の月の次の月（締めた月が無ければ先月）。今月はまだ締められない
+function closingMonth() {
+  const closed = S.periods.filter((p) => p.status === 'closed').map((p) => p.month).sort();
+  const m = closed.length ? A.addMonth(closed[closed.length - 1], 1) : A.addMonth(CUR, -1);
+  return m < CUR ? m : null;
+}
+
+// ── 件数 ──
+const paymentConfirmed = (id) => S.refPayments.find((p) => p.id === id)?.status === 'confirmed';
+// 渡すものがある人。数え方は「現金の受け渡し」（cash-desk.html）・サイドバーの印と同じ
+//   ご自身あての分、元の支払いが未確定の返金、ご自身が「支払いを整理する」で作った返金は、ご自身では渡せないので数えない
+function giveMembers() {
+  const ids = new Set();
+  S.refunds.filter((r) => r.status === 'pending' && r.member_id !== ME && (!r.payment_id || paymentConfirmed(r.payment_id))
+    && !(r.source === 'adjust' && r.created_by === ME))
+    .forEach((r) => ids.add(r.member_id));
+  S.entries.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled' && e.payer_id !== ME && e.entry_date <= TODAY)
+    .forEach((e) => ids.add(e.payer_id));
+  return ids.size;
+}
+const pendingCount = () => S.entries.filter((e) => e.status === 'pending').length;
+const pendingInMonth = (m) => S.entries.filter((e) => e.status === 'pending' && A.monthOf(e.entry_date) === m).length;
+const postCount = () => S.payments.filter((p) => p.status === 'confirmed').length
+  + S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).length;
+const unsettledCount = () => S.entries.filter((e) => e.status === 'approved' && e.reimb_status === 'unsettled').length;
+// 確認待ち。ご自身の分は別の会計管理者が確定するので数えない（団費管理のタブの数字と同じ）
+const reportedCount = () => S.payments.filter((p) => p.status === 'reported' && p.member_id !== ME).length;
+// その月のクレジットの確認がまだの人（団費管理の「カードの入金確認」と同じ見方）
+function creditLeft(m) {
+  const credit = new Set(S.members.filter((x) => x.payment_method === 'credit').map((x) => x.id));
+  const charged = new Set(S.monthPayments.map((p) => p.member_id));
+  const paidOther = (r) => r.fee > 0 && Math.max(0, r.fee - r.paid - r.reported) <= 0;   // カード以外で払い済み・確認待ちあり
+  return S.monthStatus.filter((r) => r.month === m && r.kind && credit.has(r.member_id) && Number(r.card_charge || 0) > 0
+    && !charged.has(r.member_id) && !paidOther(r)).length;
+}
+
+// 返金で、今渡せる人（giveMembers のうち返金の分だけ）
+function refundGiveMembers() {
+  const ids = new Set();
+  S.refunds.filter((r) => r.status === 'pending' && r.member_id !== ME && (!r.payment_id || paymentConfirmed(r.payment_id))
+    && !(r.source === 'adjust' && r.created_by === ME))
+    .forEach((r) => ids.add(r.member_id));
+  return ids.size;
+}
+const confirmedNotPosted = () => S.payments.filter((p) => p.status === 'confirmed').length;
+const refundNotPosted = () => S.refunds.filter((r) => r.status === 'paid' && !r.ledger_entry_id).length;
+// カードの入金確認へ: 入口で数えた月（締める月）を開く
+const cardHref = () => (S.target ? `dues-admin.html?month=${encodeURIComponent(S.target)}#monthly` : 'dues-admin.html#monthly');
+const monthShort = (m) => A.fmtMonthJa(m).replace(/^\d+年/, '');
+
+// ── 表示 ──
+// お金の状況の1マス。0件なら灰色の「0」、件数があれば act（赤）／wait（黄）
+function chip(href, label, n, kind, unit = '') {
+  const cls = n ? `acct-chip--${kind}` : 'acct-chip--done';
+  return `<a class="acct-chip ${cls}" href="${href}">${esc(label)}<b>${esc(n)}${n ? esc(unit) : ''}</b></a>`;
+}
+const chipDone = (href) => `<a class="acct-chip acct-chip--done" href="${href}">出納帳へ<b>済</b></a>`;
+const arrow = '<span class="acct-flow__arrow" aria-hidden="true">▶</span>';
+const flow = (name, chips) => `<div class="acct-flow"><div class="acct-flow__name">${esc(name)}</div><div class="acct-flow__line">${chips.join(arrow)}</div></div>`;
+
+function render() {
+  const now = new Date();
+  byId('asof').textContent = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} 時点`;
+
+  const pend = pendingCount();
+  const pendDues = S.entries.filter((e) => e.status === 'pending' && e.source_type === 'dues').length;
+  const unsettled = unsettledCount();
+  const cl = S.target ? creditLeft(S.target) : 0;
+  const rep = reportedCount();
+  const give = giveMembers();
+  const post = postCount();
+  const LEDGER = 'ledger.html?view=admin#ledger';
+
+  // ① お金の状況（Q1）
+  byId('flows').innerHTML = [
+    flow('申請（支出・立替）', [
+      chip('ledger.html?view=admin#pending', '承認待ち', pend, 'act'),
+      chip('ledger.html?view=admin#reimb', '立替を返す前', unsettled, 'wait'),
+      chipDone(LEDGER),
+    ]),
+    flow('団費（受け取り）', [
+      chip(cardHref(), 'カードの入金確認', cl + rep, 'act'),
+      chip('dues-admin.html#post', '計上待ち', confirmedNotPosted(), 'act'),
+      chipDone(LEDGER),
+    ]),
+    flow('返金（渡す）', [
+      chip('cash-desk.html#give', '渡す前', refundGiveMembers(), 'act', '人'),
+      chip('dues-admin.html?kind=refund#post', '計上待ち', refundNotPosted(), 'act'),
+      chipDone(LEDGER),
+    ]),
+  ].join('');
+
+  // ② 今やること（件数があるものだけ）／0件のものは ④ ほかの作業へ
+  const tasks = [
+    { n: pend, unit: '件', href: 'ledger.html?view=admin#pending', title: '承認する',
+      sub: pend ? `申請 ${pend - pendDues}件・団費の計上申請 ${pendDues}件` : '申請と団費の計上を確認して承認・却下' },
+    { n: give, unit: '人', href: 'cash-desk.html#give', title: '現金を渡す', sub: '返金・立替（駐車場代を含む）' },
+    { n: cl + rep, unit: '件', href: cardHref(), title: 'カードの入金を確認する',
+      sub: (cl + rep) ? [S.target && cl ? `${monthShort(S.target)}分 クレジットの人 ${cl}人` : '', rep ? `確認待ち ${rep}件` : ''].filter(Boolean).join('・')
+        : 'クレジットの人の入金を記録・確認待ちの確定' },
+    { n: post, unit: '件', href: 'dues-admin.html#post', title: '出納へ計上する', sub: '団費収入・カード手数料・渡した返金' },
+  ];
+  const todo = tasks.filter((t) => t.n > 0);
+  byId('todo').innerHTML = todo.length
+    ? todo.map((t) => `
+      <a class="acct-todo" href="${t.href}">
+        <span class="acct-todo__main"><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></span>
+        <span class="acct-todo__n">${esc(t.n)}<small>${esc(t.unit)}</small></span>
+      </a>`).join('')
+    : '<p class="acct-todo-none">今やることはありません</p>';
+
+  // ④ ほかの作業
+  const row = (href, title, desc) => `<a class="acct-linkrow" href="${href}">${esc(title)}<span>${esc(desc)}</span></a>`;
+  byId('others').innerHTML = [
+    ...tasks.filter((t) => !t.n && !t.href.startsWith('cash-desk')).map((t) => row(t.href, t.title, t.sub)),
+    row('cash-desk.html', '現金の受け渡し', '団費を受け取る／返金・立替を渡す'),
+    row(LEDGER, '出納帳', '確定分・CSV・取消・訂正'),
+    row('dues-admin.html#status', '団費の状況', '団員ごと・月ごとの支払い状況・期間・個別設定'),
+    row('ledger.html?view=admin#reimb', '立替の一覧', 'まだ返していない立替・振込で返したとき'),
+    row('dues-admin.html#mail', '督促の連絡', '未払いの人に連絡'),
+    row('ledger.html?view=admin#close', '月の締め', '現金を数えて締める・締めの履歴'),
+    row('ledger.html?view=admin#settings', '出納の設定', 'カテゴリ・口座・イベント'),
+    row('dues-admin.html#settings', '団費の設定', '団費の金額・カード手数料率'),
+  ].join('');
+
+  renderSteps();
+}
+
+// 締めの手順を開いておく時期（毎月25日〜翌月7日・Q3）
+function isClosingSeason() {
+  const d = Number(TODAY.slice(8, 10));
+  return d >= 25 || d <= 7;
+}
+
+function renderSteps() {
+  const m = S.target;
+  const fold = byId('steps-fold');
+  if (!m) {
+    byId('steps-title').textContent = '月の締め';
+    byId('steps-progress').textContent = '先月まで締め済み';
+    byId('steps-bar').innerHTML = '';
+    byId('steps-lead').textContent = '先月まで締め済みです。今月の分は、月が終わってから締められます。';
+    byId('steps').innerHTML = `<li class="acct-step2"><a href="ledger.html?view=admin#close"><span class="acct-step2__t">締めの履歴を見る</span></a></li>`;
+    fold.open = false;
+    return;
+  }
+  const mj = A.fmtMonthJa(m);
+  byId('steps-title').textContent = `${monthShort(m)}分の締め`;
+  byId('steps-lead').textContent = `まだ締めていない一番古い月（${mj}）の手順です。押すとその作業の画面に移ります。残っていても次へ進めますが、承認待ちが残っていると締められません。`;
+  const cl = creditLeft(m), rep = reportedCount();
+  const give = giveMembers(), post = postCount(), pend = pendingInMonth(m);
+  const steps = [
+    { done: !cl && !rep, title: `カードの入金の確認${cl ? `（${cl}人）` : ''}・確認待ちの確定${rep ? `（${rep}件）` : ''}`, href: cardHref() },
+    { done: !give, title: `現金の受け渡し${give ? `（渡し忘れ ${give}人。残っていても締められます）` : '（渡すものはありません）'}`, href: 'cash-desk.html#give' },
+    { done: !post, title: `出納へ計上${post ? `（${post}件）` : ''}`, href: 'dues-admin.html#post' },
+    { done: !pend, title: `承認待ちを0件にする${pend ? `（${pend}件。ご自身の分は別の会計管理者が承認）` : ''}`, href: 'ledger.html?view=admin#pending' },
+    { done: false, last: true, title: '現金を数えて締める', href: `ledger.html?view=admin&month=${encodeURIComponent(m)}#close` },
+  ];
+  const doneN = steps.filter((s) => s.done).length;
+  const next = steps.findIndex((s) => !s.done);
+  byId('steps-progress').textContent = `${doneN} / ${steps.length} 済み`;
+  byId('steps-bar').innerHTML = steps.map((s) => `<i class="${s.done ? 'on' : ''}"></i>`).join('');
+  byId('steps').innerHTML = steps.map((s, i) => `
+    <li class="acct-step2${s.done ? ' is-done' : ''}${i === next ? ' is-next' : ''}">
+      <a href="${s.href}"><span class="acct-step2__mk">${s.done ? '✓' : i + 1}</span><span class="acct-step2__t">${esc(s.title)}</span><span class="acct-step2__go" aria-hidden="true">›</span></a>
+    </li>`).join('');
+  if (!fold.dataset.touched) fold.open = isClosingSeason();   // 本人が開け閉めしたら、更新しても変えない
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!_sb || !getSessionUser()) return;
+  if (!A.isManager()) {
+    byId('no-access').textContent = `このページは${A.managerRolesText()}のみ使えます。`;
+    byId('no-access').hidden = false;
+    byId('btn-reload').hidden = true;
+    return;
+  }
+  // 本人が開け閉めしたら、更新しても開閉を変えない（プログラムで開くときの toggle とは区別するため summary の click を見る）
+  byId('steps-fold').querySelector('summary').addEventListener('click', () => { byId('steps-fold').dataset.touched = '1'; });
+  byId('btn-reload').addEventListener('click', () => loadAll().then(() => A.toast('最新の内容にしました', 'success')).catch(() => {}));
+  try { await loadAll(); } catch { /* 表示済み */ }
+});
+</script>
+</body>
+</html>

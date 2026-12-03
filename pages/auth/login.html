@@ -8,7 +8,7 @@
   <title>ログイン — 東大阪吹奏楽団</title>
   <link rel="stylesheet" href="../../css/variables.css">
   <link rel="stylesheet" href="../../css/common.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <!-- アイコン -->
   <link rel="icon" href="../../favicon.ico" sizes="any">
   <link rel="apple-touch-icon" href="../../apple-touch-icon-180x180.png" sizes="180x180">
@@ -232,14 +232,12 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.disabled = true;
     btn.textContent = '認証中…';
  
-    // Supabase未接続時はデモログイン
+    // Supabase に接続できない（ライブラリを読めない等）ときはログインさせない
+    //   ※ 以前は架空の利用者（役職 'admin'）でログインしたことにしていた。2026-11-18 削除
     if (!_sb) {
-      setTimeout(() => {
-        localStorage.setItem('hs_user', JSON.stringify({
-          id: 'demo', name: 'デモユーザー', roles: ['admin'], part: '—'
-        }));
-        window.location.href = '../../index.html';
-      }, 800);
+      btn.disabled = false;
+      btn.textContent = 'ログイン';
+      showError('サーバーに接続できません。通信状況を確認して、ページを再読み込みしてください。');
       return;
     }
  

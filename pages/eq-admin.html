@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QR コード管理 — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <link rel="stylesheet" href="../css/equipment.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">EQUIPMENT</p>
+        <h1 class="page-header__title">QR コード管理</h1>
+      </div>
+    </div>
+
+    <div id="no-perm" class="alert alert-warning" hidden>この画面は備品委員・GM・団長・副団長が使います。</div>
+    <div id="load-error" class="alert alert-warning" hidden></div>
+
+    <div id="content" hidden>
+      <div class="acct-tabs" id="tabs">
+        <button class="acct-tab active" data-tab="places">保管先・練習場所</button>
+        <button class="acct-tab" data-tab="vehicles">車両</button>
+        <button class="acct-tab" data-tab="print">ラベル印刷</button>
+        <button class="acct-tab" data-tab="general">一般 QR</button>
+      </div>
+
+      <!-- 保管先・練習場所 -->
+      <section class="acct-panel" data-panel="places">
+        <div class="acct-toolbar"><button class="btn btn-gold" id="btn-add-place">場所を登録</button></div>
+        <p class="form-hint" style="margin-bottom:var(--space-3);">保管先（C）・練習場所（E）には固有 QR が付きます。練習場所の QR は備品委員が常に持ち歩きます。</p>
+        <div class="acct-table-wrap"><table class="acct-table">
+          <thead><tr><th>種類</th><th>名前</th><th class="num">備品</th><th>QR</th><th>メモ</th><th></th></tr></thead>
+          <tbody id="place-rows"></tbody>
+        </table></div>
+      </section>
+
+      <!-- 車両 -->
+      <section class="acct-panel" data-panel="vehicles" hidden>
+        <div class="acct-toolbar"><button class="btn btn-gold" id="btn-add-vehicle" hidden>車両を登録</button></div>
+        <p class="form-hint" style="margin-bottom:var(--space-3);" id="vehicle-lead"></p>
+        <div id="carrier-warn"></div>
+        <div class="acct-table-wrap"><table class="acct-table">
+          <thead><tr><th>名前</th><th>持ち主（運搬係）</th><th class="num">備品</th><th>QR</th><th>メモ</th><th></th></tr></thead>
+          <tbody id="vehicle-rows"></tbody>
+        </table></div>
+      </section>
+
+      <!-- ラベル印刷 -->
+      <section class="acct-panel" data-panel="print" hidden>
+        <p class="form-hint" style="margin-bottom:var(--space-3);">QR の内容は DB に保存されているので、何度でも同じ内容で印刷できます（貼り替えるときもそのまま印刷し直してください）。備品のラベルはタイプの色の太枠（①緑・②オレンジ・③白）が付くので、カラーで印刷してください。</p>
+        <div class="acct-toolbar">
+          <select class="form-control" id="p-what">
+            <option value="items">備品</option><option value="places">保管先・練習場所</option><option value="vehicles">車両</option><option value="general">ひもづけ前の一般 QR</option>
+          </select>
+          <select class="form-control" id="p-cat"><option value="">すべてのパート</option></select>
+          <select class="form-control" id="p-own"><option value="">すべてのタイプ</option><option value="2">① 個人所有</option><option value="1">② 外部から借用</option><option value="0">③ 団所有</option></select>
+          <label class="eq-check" style="padding:0;"><input type="checkbox" id="p-unprinted"> まだ印刷していないものだけ</label>
+        </div>
+        <div class="acct-toolbar">
+          <span class="form-label" style="margin:0;">大きさ</span>
+          <label class="eq-check" style="padding:0;"><input type="radio" name="p-size" value="large" checked> 大きいサイズ（A4 1枚に12枚）</label>
+          <label class="eq-check" style="padding:0;"><input type="radio" name="p-size" value="mini"> ミニサイズ（2cm×3cm・A4 1枚に81枚）</label>
+        </div>
+        <div class="acct-toolbar">
+          <button class="btn btn-outline btn-sm" id="p-all">すべて選ぶ</button>
+          <button class="btn btn-outline btn-sm" id="p-none">選ぶのをやめる</button>
+          <button class="btn btn-primary" id="p-print">選んだラベルを印刷</button>
+          <span class="form-hint" id="p-count"></span>
+        </div>
+        <div class="eq-pick-list" id="p-list"></div>
+      </section>
+
+      <!-- 一般 QR -->
+      <section class="acct-panel" data-panel="general" hidden>
+        <p class="form-hint" style="margin-bottom:var(--space-3);">一般 QR（車両 B・個人所有の備品 D①）は、ここで何にひもづけるかを変えられます。先にシールだけ刷っておき、あとでひもづけることもできます。</p>
+        <div class="acct-toolbar">
+          <select class="form-control" id="g-kind"><option value="D">個人所有の備品（D）</option><option value="B">車両（B）</option></select>
+          <input type="number" class="form-control" id="g-count" min="1" max="50" value="5" style="width:90px;">
+          <button class="btn btn-gold" id="btn-issue">空の一般 QR を発行</button>
+        </div>
+        <div class="acct-table-wrap"><table class="acct-table">
+          <thead><tr><th>QR</th><th>種別</th><th>ひもづけ先</th><th>最後の印刷</th><th></th></tr></thead>
+          <tbody id="general-rows"></tbody>
+        </table></div>
+      </section>
+    </div>
+
+  </main>
+</div>
+
+<!-- 場所の登録・編集 -->
+<div class="modal-overlay" id="modal-place">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal__header"><h2 class="modal__title" id="pl-title"></h2><button class="modal__close" onclick="closeModal('modal-place')" aria-label="閉じる">×</button></div>
+    <div class="modal__body">
+      <div class="form-group" id="pl-kind-wrap"><label class="form-label" for="pl-kind">種類</label>
+        <select class="form-control" id="pl-kind"><option value="storage">保管先（C）</option><option value="venue">練習場所（E）</option></select></div>
+      <div class="form-group" id="pl-owner-wrap"><label class="form-label" for="pl-owner">持ち主（この人が運搬係になります）</label><select class="form-control" id="pl-owner"></select></div>
+      <div class="form-group"><label class="form-label" for="pl-name">名前</label><input class="form-control" id="pl-name" maxlength="60"></div>
+      <div class="form-group"><label class="form-label" for="pl-note">メモ</label><textarea class="form-control" id="pl-note" rows="2" maxlength="500"></textarea></div>
+      <label class="eq-check" id="pl-active-wrap"><input type="checkbox" id="pl-active"> 使っている（外すと、QR でも一覧でも選べなくなります）</label>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-place')">やめる</button>
+      <button class="btn btn-primary" id="btn-pl-save">保存する</button>
+    </div>
+  </div>
+</div>
+
+<!-- 一般 QR のひもづけ -->
+<div class="modal-overlay" id="modal-bind">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal__header"><h2 class="modal__title">一般 QR のひもづけ</h2><button class="modal__close" onclick="closeModal('modal-bind')" aria-label="閉じる">×</button></div>
+    <div class="modal__body">
+      <p id="bd-qr" class="eq-num" style="font-size:var(--text-base);margin-bottom:var(--space-3);"></p>
+      <div class="form-group"><label class="form-label" for="bd-target">ひもづけ先</label><select class="form-control" id="bd-target"></select></div>
+      <p class="form-hint">ひもづけ先にすでに別の一般 QR が付いているときは、そちらのひもづけが外れます。</p>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-bind')">やめる</button>
+      <button class="btn btn-primary" id="btn-bd-save">保存する</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/equipment.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  QR コード管理（備品管理者。車両の登録・変更は GM・団長・副団長だけ）
+//    車両を登録すると持ち主に「運搬係」が付き、使わない状態にすると外れる（DB で連動）
+// ════════════════════════════════════════════════════════════
+const E = Equipment;
+const esc = E.esc;
+const byId = E.byId;
+const td = (label, html, cls = '') => `<td${label ? ` data-label="${esc(label)}"` : ''}${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+const S = { places: [], items: [], qrs: [], members: [], memberMap: new Map(), editing: null, editingKind: null, binding: null };
+
+async function load() {
+  byId('load-error').hidden = true;
+  const [pl, it, qr] = await Promise.all([
+    _sb.from('eq_places').select('*').neq('kind', 'loan').order('kind').order('name'),
+    _sb.from('instruments').select('id,instrument_number,name_ja,ownership_type,part_category,current_place_id,condition').order('instrument_number'),
+    _sb.from('eq_qr_codes').select('*').order('created_at'),
+  ]);
+  const err = pl.error || it.error || qr.error;
+  if (err) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `読み込めませんでした: ${E.errMsg(err)}`;
+    return;
+  }
+  S.places = pl.data ?? []; S.items = it.data ?? []; S.qrs = qr.data ?? [];
+  renderPlaces(); renderVehicles(); renderPrint(); renderGeneral();
+}
+
+const qrOf = (field, id) => S.qrs.find((q) => q[field] === id);
+// 廃棄・返却済の備品は数えない（DB の「使わない状態にできるか」の判定と同じ）
+const countAt = (placeId) => S.items.filter((i) => i.current_place_id === placeId && !['disposed', 'returned'].includes(i.condition)).length;
+
+function renderPlaces() {
+  const list = S.places.filter((p) => p.kind === 'storage' || p.kind === 'venue');
+  byId('place-rows').innerHTML = list.map((p) => {
+    const q = qrOf('place_id', p.id);
+    return `<tr class="${p.is_active ? '' : 'eq-cancelled'}">
+      ${td('種類', `${esc(E.PLACE_KIND[p.kind])}${p.is_active ? '' : '<span class="acct-sub">使っていない</span>'}`)}
+      ${td('名前', `<strong>${esc(p.name)}</strong>`)}
+      ${td('備品', esc(countAt(p.id)), 'num')}
+      ${td('QR', q ? `<span class="eq-num">${esc(q.id)}</span>` : '—')}
+      ${td('メモ', esc(p.note ?? ''))}
+      ${td('', `<button class="btn btn-sm btn-outline" data-edit-place="${esc(p.id)}">編集</button>`, 'acct-actions')}
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="acct-empty">まだ登録されていません</td></tr>';
+}
+
+function renderVehicles() {
+  const can = E.canVehicle();
+  byId('btn-add-vehicle').hidden = !can;
+  byId('vehicle-lead').textContent = can
+    ? '車両（B）は10台まで登録できます。車両を登録すると持ち主に「運搬係」の役職が付き（駐車場代は誰でも会計申請で精算できます）、使わない状態にすると外れます。自分の車両は GM に登録してもらってください。'
+    : '車両の登録・変更は GM・団長・副団長が行います（持ち主に「運搬係」の役職が付くため）。QR ラベルの印刷はできます。';
+  const list = S.places.filter((p) => p.kind === 'vehicle');
+  byId('vehicle-rows').innerHTML = list.map((p) => {
+    const q = qrOf('place_id', p.id);
+    return `<tr class="${p.is_active ? '' : 'eq-cancelled'}">
+      ${td('名前', `<strong>${esc(p.name)}</strong>${p.is_active ? '' : '<span class="acct-sub">使っていない</span>'}`)}
+      ${td('持ち主（運搬係）', esc(E.memberName(S.memberMap.get(p.owner_member_id))))}
+      ${td('備品', esc(countAt(p.id)), 'num')}
+      ${td('QR', q ? `<span class="eq-num">${esc(q.id)}</span>` : '<span class="acct-sub">QR なし（一般 QR タブでひもづけ）</span>')}
+      ${td('メモ', esc(p.note ?? ''))}
+      ${td('', can ? `<button class="btn btn-sm btn-outline" data-edit-vehicle="${esc(p.id)}">編集</button>` : '', 'acct-actions')}
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="acct-empty">まだ登録されていません</td></tr>';
+  const owners = new Set(list.filter((p) => p.is_active).map((p) => p.owner_member_id));
+  const lonely = S.members.filter((m) => (m.roles ?? []).includes('carrier') && !owners.has(m.id));
+  byId('carrier-warn').innerHTML = lonely.length
+    ? `<div class="alert alert-warning" style="margin-bottom:var(--space-3);">車両が登録されていない運搬係: ${lonely.map((m) => esc(E.memberName(m))).join('、')}（車両を登録するか、団員管理で役職を外してください）</div>`
+    : '';
+}
+
+// ── ラベル印刷 ──
+function printCandidates() {
+  const what = byId('p-what').value, cat = byId('p-cat').value, own = byId('p-own').value;
+  const unprinted = byId('p-unprinted').checked;
+  const out = [];
+  if (what === 'items') {
+    S.items.filter((i) => (!cat || i.part_category === cat) && (!own || i.ownership_type === own) && !['disposed', 'returned'].includes(i.condition))
+      .forEach((i) => {
+        const q = qrOf('instrument_id', i.id);
+        if (!q) return;
+        out.push({ q, kind: q.kind, id: q.id, title: i.name_ja, sub: i.instrument_number, color: E.OWNERSHIP[i.ownership_type]?.color });
+      });
+  } else if (what === 'places' || what === 'vehicles') {
+    S.places.filter((p) => p.is_active && (what === 'vehicles' ? p.kind === 'vehicle' : p.kind !== 'vehicle')).forEach((p) => {
+      const q = qrOf('place_id', p.id);
+      if (!q) return;
+      out.push({ q, kind: q.kind, id: q.id, title: p.name, sub: E.PLACE_KIND[p.kind] });
+    });
+  } else {
+    S.qrs.filter((q) => !q.is_fixed && !q.place_id && !q.instrument_id).forEach((q) => {
+      out.push({ q, kind: q.kind, id: q.id, title: q.kind === 'B' ? '車両（未設定）' : '個人所有の備品（未設定）', sub: '', color: q.kind === 'D' ? E.OWNERSHIP['2'].color : null });
+    });
+  }
+  return unprinted ? out.filter((x) => !x.q.last_printed_at) : out;
+}
+function renderPrint() {
+  const what = byId('p-what').value;
+  byId('p-cat').hidden = what !== 'items';
+  byId('p-own').hidden = what !== 'items';
+  const list = printCandidates();
+  byId('p-list').innerHTML = list.map((x) => `<label>
+      <input type="checkbox" value="${esc(x.id)}">
+      ${x.color ? `<span class="eq-dot" style="background:${x.color}"></span>` : ''}
+      <span style="flex:1;"><strong>${esc(x.title)}</strong> <span class="eq-num">${esc(x.sub ?? '')}</span></span>
+      <span class="eq-num">${esc(x.id)}${x.q.last_printed_at ? `・印刷 ${esc(E.fmtDate(x.q.last_printed_at))}` : ''}</span>
+    </label>`).join('') || '<p class="acct-empty">該当するものはありません</p>';
+  countPicked();
+}
+function countPicked() {
+  const mini = document.querySelector('input[name="p-size"]:checked')?.value === 'mini';
+  byId('p-count').textContent = `${document.querySelectorAll('#p-list input:checked').length} 枚を選択中（A4 1枚に ${mini ? 81 : 12} 枚まで）`;
+}
+async function doPrint() {
+  const ids = new Set([...document.querySelectorAll('#p-list input:checked')].map((x) => x.value));
+  const labels = printCandidates().filter((x) => ids.has(x.id));
+  const size = document.querySelector('input[name="p-size"]:checked')?.value ?? 'large';
+  if (!E.printLabels(labels, size)) return;
+  const { error } = await _sb.rpc('eq_mark_printed', { p_ids: [...ids] });
+  if (error) E.toast(`印刷の記録に失敗しました: ${E.errMsg(error)}`, 'error');
+  await load();
+}
+
+// ── 一般 QR ──
+function renderGeneral() {
+  const list = S.qrs.filter((q) => !q.is_fixed);
+  byId('general-rows').innerHTML = list.map((q) => {
+    let target = '<span class="acct-sub">ひもづけなし</span>';
+    if (q.place_id) target = esc(S.places.find((p) => p.id === q.place_id)?.name ?? '');
+    if (q.instrument_id) { const i = S.items.find((x) => x.id === q.instrument_id); target = i ? `${esc(i.name_ja)} <span class="eq-num">${esc(i.instrument_number)}</span>` : ''; }
+    return `<tr>
+      ${td('QR', `<span class="eq-num">${esc(q.id)}</span>`)}
+      ${td('種別', esc(q.kind === 'B' ? '車両（B）' : '個人所有の備品（D）'))}
+      ${td('ひもづけ先', target)}
+      ${td('最後の印刷', esc(E.fmtDate(q.last_printed_at)))}
+      ${td('', `<button class="btn btn-sm btn-outline" data-bind="${esc(q.id)}">付け替え</button>`, 'acct-actions')}
+    </tr>`;
+  }).join('') || '<tr><td colspan="5" class="acct-empty">一般 QR はまだありません</td></tr>';
+}
+function openBind(id) {
+  const q = S.qrs.find((x) => x.id === id);
+  if (!q) return;
+  S.binding = q;
+  byId('bd-qr').textContent = `${q.id}（${q.kind === 'B' ? '車両' : '個人所有の備品'}）`;
+  const opts = q.kind === 'B'
+    ? S.places.filter((p) => p.kind === 'vehicle' && p.is_active).map((p) => [p.id, `${p.name}（${E.memberName(S.memberMap.get(p.owner_member_id))}）`])
+    : S.items.filter((i) => i.ownership_type === '2').map((i) => [i.id, `${i.name_ja} ${i.instrument_number}`]);
+  byId('bd-target').innerHTML = `<option value="">（ひもづけを外す）</option>${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}`;
+  byId('bd-target').value = q.place_id ?? q.instrument_id ?? '';
+  openModal('modal-bind');
+}
+async function saveBind() {
+  const t = byId('bd-target').value || null;
+  const { data, error } = await _sb.rpc('eq_bind_qr', { p_qr: S.binding.id, p_target: t });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  E.toast(data?.unbound_other ? `保存しました（${data.unbound_other} のひもづけは外れました）` : '保存しました', 'success');
+  closeModal('modal-bind');
+  await load();
+}
+async function issue() {
+  const n = Number(byId('g-count').value);
+  const kind = byId('g-kind').value;
+  if (!confirm(`空の一般 QR（${kind === 'B' ? '車両' : '個人所有の備品'}）を ${n} 枚発行します。よろしいですか？`)) return;
+  const { error } = await _sb.rpc('eq_issue_general_qr', { p_kind: kind, p_count: n });
+  if (error) { E.toast(E.errMsg(error), 'error'); return; }
+  E.toast('発行しました。「ラベル印刷」の「ひもづけ前の一般 QR」から印刷できます', 'success');
+  await load();
+}
+
+// ── 場所・車両の登録・編集 ──
+function openPlace(kind, p) {
+  S.editing = p ?? null; S.editingKind = kind;
+  const isVehicle = kind === 'vehicle';
+  byId('pl-title').textContent = `${isVehicle ? '車両' : '場所'}を${p ? '編集' : '登録'}`;
+  byId('pl-kind-wrap').hidden = isVehicle || !!p;
+  byId('pl-owner-wrap').hidden = !isVehicle;
+  byId('pl-active-wrap').hidden = !p;
+  byId('pl-kind').value = p?.kind ?? 'storage';
+  byId('pl-owner').value = p?.owner_member_id ?? '';
+  byId('pl-name').value = p?.name ?? '';
+  byId('pl-note').value = p?.note ?? '';
+  byId('pl-active').checked = p ? p.is_active : true;
+  openModal('modal-place');
+}
+async function savePlace() {
+  const btn = byId('btn-pl-save');
+  const p = S.editing;
+  btn.disabled = true;
+  try {
+    let res;
+    if (S.editingKind === 'vehicle') {
+      res = await _sb.rpc('eq_save_vehicle', {
+        p_id: p?.id ?? null, p_name: byId('pl-name').value, p_owner: byId('pl-owner').value || null,
+        p_note: byId('pl-note').value, p_active: byId('pl-active').checked,
+      });
+    } else {
+      res = await _sb.rpc('eq_save_place', {
+        p_id: p?.id ?? null, p_kind: p?.kind ?? byId('pl-kind').value, p_name: byId('pl-name').value,
+        p_note: byId('pl-note').value, p_active: byId('pl-active').checked,
+      });
+    }
+    if (res.error) throw res.error;
+    E.toast(p ? '保存しました' : '登録しました（QR も発行しました。「ラベル印刷」から印刷できます）', 'success');
+    closeModal('modal-place');
+    if (S.editingKind === 'vehicle') S.members = await E.loadMembers();
+    S.memberMap = new Map(S.members.map((m) => [m.id, m]));
+    await load();
+  } catch (e) {
+    E.toast(E.errMsg(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  E.renderWorkNav('eq-admin');   // 備品管理の作業の切り替え（画面の上）
+  if (!_sb || !getSessionUser()) return;
+  if (!E.isManager()) { byId('no-perm').hidden = false; return; }
+  byId('content').hidden = false;
+  byId('tabs').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tab]');
+    if (!b) return;
+    document.querySelectorAll('#tabs .acct-tab').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('[data-panel]').forEach((x) => { x.hidden = x.dataset.panel !== b.dataset.tab; });
+  });
+  byId('p-cat').innerHTML = `<option value="">すべてのパート</option>${Object.entries(E.CATEGORY).map(([k, v]) => `<option value="${k}">${k} ${esc(v)}</option>`).join('')}`;
+  ['p-what', 'p-cat', 'p-own', 'p-unprinted'].forEach((id) => byId(id).addEventListener('change', renderPrint));
+  byId('p-list').addEventListener('change', countPicked);
+  document.querySelectorAll('input[name="p-size"]').forEach((x) => x.addEventListener('change', countPicked));
+  byId('p-all').addEventListener('click', () => { document.querySelectorAll('#p-list input').forEach((x) => { x.checked = true; }); countPicked(); });
+  byId('p-none').addEventListener('click', () => { document.querySelectorAll('#p-list input').forEach((x) => { x.checked = false; }); countPicked(); });
+  byId('p-print').addEventListener('click', doPrint);
+  byId('btn-issue').addEventListener('click', issue);
+  byId('btn-bd-save').addEventListener('click', saveBind);
+  byId('btn-add-place').addEventListener('click', () => openPlace('storage', null));
+  byId('btn-add-vehicle').addEventListener('click', () => openPlace('vehicle', null));
+  byId('btn-pl-save').addEventListener('click', savePlace);
+  document.querySelector('main').addEventListener('click', (ev) => {
+    const ep = ev.target.closest('[data-edit-place]');
+    if (ep) openPlace('place', S.places.find((p) => p.id === ep.dataset.editPlace));
+    const ev2 = ev.target.closest('[data-edit-vehicle]');
+    if (ev2) openPlace('vehicle', S.places.find((p) => p.id === ev2.dataset.editVehicle));
+    const bd = ev.target.closest('[data-bind]');
+    if (bd) openBind(bd.dataset.bind);
+  });
+  try {
+    S.members = await E.loadMembers();
+    S.memberMap = new Map(S.members.map((m) => [m.id, m]));
+    byId('pl-owner').innerHTML = `<option value="">選んでください</option>${S.members.map((m) => `<option value="${esc(m.id)}">${esc(E.memberName(m))}</option>`).join('')}`;
+  } catch (e) { E.toast(`団員を読み込めませんでした: ${E.errMsg(e)}`, 'error'); }
+  await load();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>現金の受け渡し — 東大阪吹奏楽団</title>
+  <link rel="stylesheet" href="../css/variables.css">
+  <link rel="stylesheet" href="../css/common.css">
+  <link rel="stylesheet" href="../css/accounting.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
+</head>
+<body>
+<header class="site-header" id="site-header"></header>
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+<div class="app-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <main class="main-content">
+
+    <div class="page-header fade-in">
+      <div>
+        <p class="page-header__eyebrow">ACCOUNTING · CASH</p>
+        <h1 class="page-header__title">現金の受け渡し</h1>
+      </div>
+      <div class="page-header__actions">
+        <button class="btn btn-outline" id="btn-reload" type="button">更新</button>
+      </div>
+    </div>
+
+    <div id="no-access" class="alert alert-warning" hidden></div>
+    <div id="load-error" class="alert alert-warning" hidden></div>
+
+    <div id="desk" hidden>
+      <!-- 受け取る／渡す の切り替え。会計管理者には上の固定の帯の2行目に移る（v2.00 M5 Q11） -->
+      <nav class="acct-tabs" id="tabs" role="tablist" hidden>
+        <button class="acct-tab" type="button" data-mode="receive" role="tab">受け取る（団費）</button>
+        <button class="acct-tab" type="button" data-mode="give" role="tab">渡す <span class="acct-tab__count" id="cnt-give" hidden></span></button>
+      </nav>
+
+      <!-- ═════ 受け取る（団員の QR を読む） ═════ -->
+      <section data-pane="receive" hidden>
+        <div class="acct-explain">団員の「団費・精算」に出る <b>QR を読む</b>と、団員が選んだ月と額が出ます。現金を受け取ってから記録します。</div>
+        <div class="acct-scan-actions">
+          <button class="btn btn-gold acct-scan-btn" id="btn-scan" type="button" data-qr-icon>QR を読み取る（カメラを起動）</button>
+          <button class="btn btn-outline" id="btn-scan-stop" type="button" hidden>止める</button>
+        </div>
+        <div class="qr-video-wrap" id="scan-wrap" hidden><video id="qr-video" playsinline muted></video></div>
+        <canvas id="qr-canvas" hidden></canvas>
+        <div id="scan-result"></div>
+      </section>
+
+      <!-- ═════ 渡す（返金・立替） ═════ -->
+      <section data-pane="give" hidden>
+        <div id="give-list-wrap" class="acct-give-list">
+          <div class="acct-kpis" id="give-kpis"></div>
+          <div id="give-list"></div>
+          <p class="form-hint" style="margin-top:var(--space-2);">押すと、渡すものを選んで QR を出す画面へ移ります。</p>
+          <div id="give-waiting"></div>
+        </div>
+        <div id="give-detail" hidden></div>
+      </section>
+    </div>
+
+  </main>
+</div>
+
+<!-- 渡す QR -->
+<div class="modal-overlay" id="modal-give-qr">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal__header">
+      <h2 class="modal__title" id="gq-title">渡す</h2>
+      <button class="modal__close" type="button" id="btn-gq-close">&times;</button>
+    </div>
+    <div class="modal__body">
+      <div id="gq-wait-box">
+        <div class="alert alert-warning mb-4"><span>相手のスマホで「団費・精算」を開き、一番上の「会計の QR を読み取る」を押して、この QR を読み取ってもらってください。読み取ると、相手の画面で内訳を確かめて受け取りを記録します。</span></div>
+        <div id="gq-canvas" style="display:flex;justify-content:center;padding:var(--space-4) 0;"></div>
+        <div id="gq-items"></div>
+        <p id="gq-wait" class="form-hint" style="text-align:center;">相手が読み取るのを待っています…（15分で無効になります）</p>
+      </div>
+      <div id="gq-done" hidden></div>
+    </div>
+    <div class="modal__footer">
+      <button class="btn btn-outline btn-sm" type="button" id="btn-gq-manual">QR を使えないとき</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+<script src="../js/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/accounting.js"></script>
+<script>
+'use strict';
+// ════════════════════════════════════════════════════════════
+//  現金の受け渡し（会計管理者・v2.00 会計詳細設計 §20）
+//    受け取る: 団員の QR（"HSD1:<合言葉>"）を読み取る → 内容を確かめて記録（今までの団費管理と同じ）
+//    渡す:     返金・立替を選んで1枚の QR を表示 → 本人が読み取ると記録される（Q4）
+//              立替は精算済み（精算した人＝QR を出した会計、受け取った人＝本人、現金・今日）。計上は不要
+//              返金は「渡した」になり、出納へ計上する（今どおり手で。Q8）
+//    運搬係のキャッシュバックは 2026-11-29 に廃止（駐車場代は立替）。kind='carrier' の表示は過去の行のために残す
+//    受け取る団費と渡す立替は差し引きしない（Q6）。権限・業務ルールはすべて DB で判定している
+// ════════════════════════════════════════════════════════════
+const A = Accounting;
+const esc = escHtml;
+const toast = A.toast;
+const ME = A.me();
+const TODAY = A.todayStr();
+const byId = (id) => document.getElementById(id);
+const S = { mode: null, members: [], refunds: [], entries: [], payments: [], summary: {}, detailId: null };
+const memberName = (id) => { const m = S.members.find((x) => x.id === id); return m ? `${m.last_name} ${m.first_name}` : '（不明）'; };
+const cashAccounts = () => A.usableAccounts().filter((a) => a.kind === 'cash');
+const refundText = (r) => `${A.REFUND_KIND[r.kind] ?? r.kind}${r.month ? `（${A.fmtMonthJa(r.month)}）` : ''}`;
+
+// ════════════════════════════════════════
+//  読み込み
+// ════════════════════════════════════════
+async function loadAll() {
+  byId('load-error').hidden = true;
+  try {
+    await A.loadMasters(true);
+    const [mem, rf, en, sum] = await Promise.all([
+      _sb.from('profiles').select('id,last_name,first_name,last_kana,first_kana').order('last_kana').order('first_kana'),
+      _sb.from('dues_refunds').select('id,member_id,kind,month,amount,reason,status,payment_id,source,created_by').eq('status', 'pending'),
+      _sb.from('acct_entries_view').select('id,status,funding,reimb_status,payer_id,entry_date,amount,description,category_name')
+        .eq('funding', 'advance').in('status', ['pending', 'approved']).neq('reimb_status', 'settled'),
+      _sb.rpc('dues_member_summary'),
+    ]);
+    const err = [mem, rf, en, sum].find((r) => r.error)?.error;
+    if (err) throw err;
+    // 元の支払いが確定済みかを見るため、返金が参照している支払いだけを読む（全件は読まない）
+    const payIds = [...new Set((rf.data ?? []).map((r) => r.payment_id).filter(Boolean))];
+    const pa = payIds.length ? await _sb.from('dues_payments').select('id,status').in('id', payIds) : { data: [] };
+    if (pa.error) throw pa.error;
+    S.members = mem.data ?? [];
+    S.refunds = rf.data ?? [];
+    S.entries = en.data ?? [];
+    S.payments = pa.data ?? [];
+    S.summary = Object.fromEntries((sum.data ?? []).map((r) => [r.member_id, r]));
+  } catch (e) {
+    byId('load-error').hidden = false;
+    byId('load-error').textContent = `データを読み込めませんでした: ${A.errMsg(e)}（「更新」を押して、読み込めてから操作してください）`;
+    byId('desk').hidden = true;
+    byId('tabs').hidden = true;   // 上の帯に移った切り替えも隠す
+    stopScan();
+    throw e;
+  }
+  byId('desk').hidden = false;
+  byId('tabs').hidden = false;
+  renderGive();
+  refreshSidebarCounts(true);
+}
+
+// ── 渡せるもの・渡せない理由 ──
+const paymentStatus = (id) => S.payments.find((p) => p.id === id)?.status;
+function refundBlock(r) {
+  if (r.payment_id && paymentStatus(r.payment_id) !== 'confirmed') return '元の団費がまだ確定していません（団費管理の「カードの入金確認」で確定してください）';
+  if (r.source === 'adjust' && r.created_by === ME) return 'ご自身が「支払いを整理する」で作った返金なので、別の会計管理者が渡します';
+  return '';
+}
+function advanceBlock(e) {
+  if (e.status !== 'approved') return '承認待ち';
+  if (e.entry_date > TODAY) return '支出日がまだ来ていません';
+  return '';
+}
+function itemsOf(memberId) {
+  const refunds = S.refunds.filter((r) => r.member_id === memberId);
+  const advances = S.entries.filter((e) => e.payer_id === memberId);
+  return { refunds, advances };
+}
+// 渡すものがある人（自分以外）。承認待ちの立替しかない人は「まだ渡せない」側に出す
+function giveTargets() {
+  const ids = new Set([...S.refunds.map((r) => r.member_id), ...S.entries.map((e) => e.payer_id)]);
+  ids.delete(ME);
+  const list = [...ids].map((id) => {
+    const { refunds, advances } = itemsOf(id);
+    const ok = [...refunds.filter((r) => !refundBlock(r)), ...advances.filter((e) => !advanceBlock(e))];
+    return { id, refunds, advances, ok, total: ok.reduce((s, x) => s + x.amount, 0) };
+  });
+  return list.sort((a, b) => memberName(a.id).localeCompare(memberName(b.id), 'ja'));
+}
+
+// ════════════════════════════════════════
+//  切り替え
+// ════════════════════════════════════════
+function setMode(mode) {
+  S.mode = mode;
+  document.querySelectorAll('[data-mode]').forEach((b) => { b.classList.toggle('active', b.dataset.mode === mode); b.setAttribute('aria-selected', String(b.dataset.mode === mode)); });
+  document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== mode; });
+  history.replaceState(null, '', `${location.pathname}${location.search}#${mode}`);
+  if (mode === 'receive') startScan(); else stopScan();
+}
+
+// ════════════════════════════════════════
+//  受け取る（団員の QR）
+// ════════════════════════════════════════
+let scanner = null;
+function stopScan() { scanner?.stop(); }
+function startScan() {
+  byId('scan-result').innerHTML = '';
+  scanner ??= A.createQrScanner({
+    video: byId('qr-video'), canvas: byId('qr-canvas'), onCode: onDetected,
+    onState: (on) => { byId('scan-wrap').hidden = !on; byId('btn-scan').hidden = on; byId('btn-scan-stop').hidden = !on; },
+  });
+  if (!scanner.running) scanner.start();
+}
+async function onDetected(raw) {
+  const box = byId('scan-result');
+  const fail = (msg) => { box.innerHTML = `<div class="alert alert-warning"><span>${esc(msg)}</span></div>`; };
+  const token = A.parseHandoff(raw);
+  if (!token) { fail('団費の受け渡し用の QR コードではありません（団員に「団費・精算」画面の QR を出してもらってください）'); return; }
+  const { data, error } = await _sb.rpc('dues_handoff_peek', { p_token: token });
+  if (error) { fail(A.errMsg(error)); return; }
+  if (data.direction !== 'pay') { fail('これは受け取る人（団員）が読み取る QR コードです'); return; }
+  // 1回に1か月分だけ（まとめ払いの廃止 2026-11-24）。それより前に作られた複数月の QR は受け取れない
+  if ((data.months ?? []).length !== 1) { fail('この QR コードは使えません（1回に1か月分だけになりました）。団員に「団費・精算」画面で作り直してもらってください'); return; }
+  const months = (data.months ?? []).map(A.fmtMonthJa).join('、');
+  box.innerHTML = `
+    <div class="acct-orig" style="margin-top:var(--space-3);">
+      <div class="acct-orig__label">読み取った内容</div>
+      <div class="acct-orig__main">${esc(data.member_name)} さん　${esc(A.yen(data.amount))}</div>
+      <div class="acct-orig__sub">${esc(months)}分</div>
+    </div>
+    <div class="dues-form">
+      <button class="btn btn-gold" type="button" id="btn-qr-ok">現金を受け取ったので記録する</button>
+      <button class="btn btn-outline" type="button" id="btn-qr-cancel">やめる</button>
+    </div>
+    <p class="form-hint">お金を数えて、${esc(A.yen(data.amount))} ちょうどあることを確かめてから押してください。足りないときは受け取らずに「やめる」を押し、${esc(A.yen(data.amount))} ちょうどを用意してもらってください。<br>あとから団費が上がった月（差額あり）は、差額の額が出ます。</p>`;
+  // やめたときはすぐに読み取りを再開しない（カメラの前に残った同じ QR を読み直さないため）
+  byId('btn-qr-cancel').addEventListener('click', () => { box.innerHTML = '<p class="form-hint" style="margin-top:var(--space-3);">やめました。次の人を読むときは「QR を読み取る」を押してください。</p>'; stopScan(); });
+  byId('btn-qr-ok').addEventListener('click', async () => {
+    const amount = Number(data.amount);
+    const btn = byId('btn-qr-ok'); btn.disabled = true;
+    const res = await _sb.rpc('dues_handoff_accept', { p_token: token, p_amount: amount });
+    btn.disabled = false;
+    if (res.error) { toast(A.errMsg(res.error), 'error'); return; }
+    toast(`${data.member_name} さんから ${months}分 ${A.yen(amount)} を受け取りました`, 'success');
+    box.innerHTML = '';
+    await loadAll().catch(() => {});
+    if (!byId('desk').hidden) startScan();   // 続けて次の人を読めるように（読み込めなかったときは再開しない）
+  });
+}
+
+// ════════════════════════════════════════
+//  渡す
+// ════════════════════════════════════════
+function renderGive() {
+  const targets = giveTargets();
+  const ready = targets.filter((t) => t.ok.length);
+  const cnt = byId('cnt-give'); cnt.hidden = !ready.length; cnt.textContent = `${ready.length}人`;
+  // 1人＝1枚。内訳（種類ごとの額）と合計を1行で
+  const sum = (xs) => xs.reduce((s, x) => s + x.amount, 0);
+  byId('give-list').innerHTML = ready.length ? ready.map((t) => {
+    const adv = t.ok.filter((x) => x.funding === 'advance');
+    const rf = t.ok.filter((x) => x.kind);
+    const cb = rf.filter((r) => r.kind === 'carrier'), other = rf.filter((r) => r.kind !== 'carrier');
+    const parts = [
+      adv.length ? `立替 ${A.yen(sum(adv))}${adv.length > 1 ? `（${adv.length}件）` : ''}` : '',
+      cb.length ? `キャッシュバック ${A.yen(sum(cb))}` : '',
+      other.length ? `${other.length === 1 ? refundText(other[0]) : `返金 ${other.length}件`} ${A.yen(sum(other))}` : '',
+    ].filter(Boolean);
+    return `<button class="acct-give-row" type="button" data-member="${esc(t.id)}">
+      <span><b>${esc(memberName(t.id))} さん</b><small>${esc(parts.join('・'))}</small></span>
+      <strong>${esc(A.yen(t.total))}</strong></button>`;
+  }).join('') : '<p class="acct-empty">今渡せるものはありません</p>';
+  // まだ渡せないもの（承認待ちの立替など）は畳む
+  const waiting = [];
+  const waitingMembers = new Set();
+  for (const t of targets) {
+    t.advances.filter((e) => advanceBlock(e)).forEach((e) => { waitingMembers.add(t.id); waiting.push(`${memberName(t.id)} さん 立替 ${A.yen(e.amount)}（${advanceBlock(e)}）`); });
+    t.refunds.filter((r) => refundBlock(r)).forEach((r) => { waitingMembers.add(t.id); waiting.push(`${memberName(t.id)} さん ${refundText(r)} ${A.yen(r.amount)}（${refundBlock(r)}）`); });
+  }
+  renderKpis([
+    { label: '渡す人', n: ready.length, unit: '人', warn: true },
+    { label: 'まだ渡せない', n: waitingMembers.size, unit: '人' },
+  ]);
+  const mine = itemsOf(ME);
+  const mineCount = mine.refunds.length + mine.advances.length;
+  byId('give-waiting').innerHTML = `
+    ${waiting.length ? `<details class="acct-more" style="margin-top:var(--space-3);"><summary>まだ渡せない（${esc(waitingMembers.size)}人）</summary>
+      <ul class="acct-donelist">${waiting.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
+    ${mineCount ? `<p class="form-hint" style="margin-top:var(--space-2);">ご自身あての分（${mineCount}件）は、別の会計管理者から受け取ってください。</p>` : ''}`;
+  if (S.detailId) openDetail(S.detailId);
+}
+function renderKpis(items) {
+  byId('give-kpis').innerHTML = items.map((k) => `<div class="acct-kpi${k.warn && k.n ? ' is-warn' : ''}">${esc(k.label)}<b>${esc(k.n)}${esc(k.unit)}</b></div>`).join('');
+}
+
+function openDetail(memberId) {
+  const t = giveTargets().find((x) => x.id === memberId);
+  if (!t || !t.ok.length) { closeDetail(); if (memberId) toast(`${memberName(memberId)} さんに今渡せるものはありません`, 'error'); return; }
+  const el = byId('give-detail');
+  // 同じ人の詳細を読み直すときは、外していた選択をそのまま保つ
+  const unchecked = (S.detailId === memberId && !el.hidden)
+    ? new Set([...el.querySelectorAll('input[type="checkbox"]:not(:checked)')].map((i) => i.value)) : new Set();
+  S.detailId = memberId;
+  byId('give-list-wrap').hidden = true;
+  el.hidden = false;
+  const item = (x, isAdv) => `<label class="acct-give-item">
+      <input type="checkbox" ${unchecked.has(x.id) ? '' : 'checked'} data-kind="${isAdv ? 'advance' : 'refund'}" value="${esc(x.id)}" data-amount="${Number(x.amount)}">
+      <span>${isAdv ? `立替 ${esc(x.entry_date.slice(5).replace('-', '/'))} ${esc(x.description ?? '')}` : `${esc(refundText(x))}${x.kind === 'carrier' ? '<span class="acct-pill">自動</span>' : ''}`}</span>
+      <span class="num">${esc(A.yen(x.amount))}</span></label>`;
+  const advances = t.advances.filter((e) => !advanceBlock(e));
+  const refunds = t.refunds.filter((r) => !refundBlock(r));
+  const blocked = [...t.advances.filter((e) => advanceBlock(e)).map((e) => `立替 ${A.yen(e.amount)}（${advanceBlock(e)}）`),
+                   ...t.refunds.filter((r) => refundBlock(r)).map((r) => `${refundText(r)} ${A.yen(r.amount)}（${refundBlock(r)}）`)];
+  const unpaid = Number(S.summary[memberId]?.unpaid_amount || 0);
+  const cash = cashAccounts();
+  el.innerHTML = `
+    <button class="btn btn-outline btn-sm" type="button" id="btn-back" style="margin-bottom:var(--space-3);">‹ 一覧に戻る</button>
+    <div class="acct-give-box">
+      <div style="font-weight:800;color:var(--navy-800);font-size:var(--text-lg);">${esc(memberName(memberId))} さん</div>
+      <p class="form-hint" style="margin:2px 0 var(--space-2);">渡すものを選んでください</p>
+      ${advances.map((e) => item(e, true)).join('')}${refunds.map((r) => item(r, false)).join('')}
+      <div class="acct-give-total"><span>渡す額</span><span id="gd-total"></span></div>
+      ${cash.length > 1 ? `<label class="form-group" id="gd-cash-wrap" style="margin-top:var(--space-3);"><span class="form-label">立替を返す現金の口座</span>
+        <select class="form-control" id="gd-cash">${cash.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>` : ''}
+      ${unpaid ? `<div class="acct-give-note"><b>参考:</b> ${esc(memberName(memberId))} さんは団費の未払いが ${esc(A.yen(unpaid))} あります。<br>
+        <span class="form-hint">差し引きはしません。受け取るときは「受け取る」で本人の QR を読んでください。</span></div>` : ''}
+      ${blocked.length ? `<p class="form-hint" style="margin-top:var(--space-2);">まだ渡せないもの: ${esc(blocked.join('、'))}</p>` : ''}
+      <button class="btn btn-gold" type="button" id="btn-give-qr" style="width:100%;justify-content:center;margin-top:var(--space-4);">QR を表示する</button>
+    </div>`;
+  const update = () => {
+    const picked = pickedItems();
+    byId('gd-total').textContent = A.yen(picked.reduce((s, x) => s + x.amount, 0));
+    byId('btn-give-qr').disabled = !picked.length;
+    const cw = byId('gd-cash-wrap'); if (cw) cw.hidden = !picked.some((x) => x.kind === 'advance');
+  };
+  el.querySelectorAll('input[type="checkbox"]').forEach((c) => c.addEventListener('change', update));
+  byId('btn-back').addEventListener('click', closeDetail);
+  byId('btn-give-qr').addEventListener('click', showGiveQr);
+  update();
+  history.replaceState(null, '', `${location.pathname}?member=${encodeURIComponent(memberId)}#give`);
+}
+function closeDetail() {
+  S.detailId = null;
+  byId('give-detail').hidden = true;
+  byId('give-list-wrap').hidden = false;
+  history.replaceState(null, '', `${location.pathname}#give`);
+}
+function pickedItems() {
+  return Array.from(byId('give-detail').querySelectorAll('input[type="checkbox"]:checked'))
+    .map((c) => ({ kind: c.dataset.kind, id: c.value, amount: Number(c.dataset.amount) }));
+}
+
+// QR を出して、相手が読み取るのを待つ（3秒ごとに状態を確かめる）
+let giveWait = null;
+function stopGiveWait() { clearInterval(giveWait?.timer); giveWait = null; }
+async function showGiveQr() {
+  const memberId = S.detailId;
+  const picked = pickedItems();
+  if (!memberId || !picked.length) return;
+  const refundIds = picked.filter((x) => x.kind === 'refund').map((x) => x.id);
+  const entryIds = picked.filter((x) => x.kind === 'advance').map((x) => x.id);
+  const cashId = entryIds.length ? (byId('gd-cash')?.value ?? null) : null;
+  const btn = byId('btn-give-qr'); btn.disabled = true;
+  const { data, error } = await _sb.rpc('dues_offer_handover', { p_member: memberId, p_refund_ids: refundIds, p_entry_ids: entryIds, p_cash_account: cashId });
+  btn.disabled = false;
+  if (error) { toast(A.errMsg(error), 'error'); return; }
+  byId('gq-title').textContent = `${memberName(memberId)} さんに渡す`;
+  byId('gq-wait-box').hidden = false;
+  byId('gq-done').hidden = true;
+  byId('btn-gq-manual').hidden = false;
+  A.drawHandoffQr(byId('gq-canvas'), data.token);
+  const adv = picked.filter((x) => x.kind === 'advance'), rf = picked.filter((x) => x.kind === 'refund');
+  byId('gq-items').innerHTML = `<div class="acct-give-box" style="padding:var(--space-3);">
+      ${adv.length ? `<div class="acct-give-item" style="cursor:default;"><span>立替 ${adv.length}件</span><span class="num">${esc(A.yen(adv.reduce((s, x) => s + x.amount, 0)))}</span></div>` : ''}
+      ${rf.length ? `<div class="acct-give-item" style="cursor:default;"><span>返金 ${rf.length}件</span><span class="num">${esc(A.yen(rf.reduce((s, x) => s + x.amount, 0)))}</span></div>` : ''}
+      <div class="acct-give-total"><span>渡す額</span><span>${esc(A.yen(data.amount))}</span></div></div>`;
+  openModal('modal-give-qr');
+  stopGiveWait();
+  const expires = new Date(data.expires_at).getTime();
+  giveWait = { memberId, refundIds, entryIds, cashId, amount: data.amount, timer: setInterval(async () => {
+    if (Date.now() > expires) { stopGiveWait(); closeModal('modal-give-qr'); toast('QR の有効期限が切れました。もう一度表示してください', 'error'); return; }
+    const [r, e] = await Promise.all([
+      refundIds.length ? _sb.from('dues_refunds').select('id,status,paid_via').in('id', refundIds) : Promise.resolve({ data: [] }),
+      entryIds.length ? _sb.from('acct_entries').select('id,reimb_status,reimb_paid_via').in('id', entryIds) : Promise.resolve({ data: [] }),
+    ]);
+    if (r.error || e.error) return;
+    const doneR = (r.data ?? []).every((x) => x.status === 'paid');
+    const doneE = (e.data ?? []).every((x) => x.reimb_status === 'settled');
+    if (!doneR || !doneE) return;
+    // QR 以外（別の会計管理者の手入力など）で記録されていたら、二重に渡さないよう止める
+    const byQr = (r.data ?? []).every((x) => x.paid_via === 'qr') && (e.data ?? []).every((x) => x.reimb_paid_via === 'qr');
+    if (byQr) { showGiveDone(giveWait, 'qr'); return; }
+    stopGiveWait(); closeModal('modal-give-qr');
+    toast('この分は QR 以外の方法ですでに記録されていました。現金は渡さないでください', 'error');
+    loadAll().catch(() => {});
+  }, 3000) };
+}
+function showGiveDone(w, via) {
+  if (!w) return;
+  stopGiveWait();
+  byId('gq-wait-box').hidden = true;
+  byId('btn-gq-manual').hidden = true;
+  const box = byId('gq-done'); box.hidden = false;
+  box.innerHTML = `<div class="alert alert-success"><span><b>${via === 'qr' ? `${esc(memberName(w.memberId))} さんが受け取りを記録しました` : '渡したことを記録しました'}</b></span></div>
+    <p style="font-size:var(--text-lg);font-weight:800;color:var(--navy-800);text-align:center;margin:var(--space-3) 0;">${via === 'qr' ? `現金 ${esc(A.yen(w.amount))} を渡してください` : `現金 ${esc(A.yen(w.amount))} を渡した記録を残しました`}</p>
+    <ul class="form-hint" style="margin-left:1.2em;">
+      ${w.entryIds.length ? '<li>立替は精算済み（現金・今日）になりました。出納への計上は要りません。</li>' : ''}
+      ${w.refundIds.length ? '<li>返金は「出納へ計上」に並びます（あとでまとめて計上してください）。</li>' : ''}
+    </ul>
+    <button class="btn btn-gold" type="button" id="btn-gq-ok" style="width:100%;justify-content:center;margin-top:var(--space-3);">閉じる</button>`;
+  byId('btn-gq-ok').addEventListener('click', () => closeModal('modal-give-qr'));
+  toast(`${memberName(w.memberId)} さんへの受け渡しを記録しました`, 'success');
+  S.detailId = null;
+  loadAll().then(closeDetail).catch(() => {});
+}
+// QR を使えないとき: 返金は理由つきで「渡した」、立替は手で精算（受け取った本人の記録は残らない）
+async function markGiveManual() {
+  const w = giveWait;
+  if (!w) return;
+  const reason = prompt('QR を使わずに渡したことを記録します（受け取った本人の記録は残りません）。理由を入力してください');
+  if (reason === null) return;
+  if (!reason.trim()) { toast('理由を入力してください', 'error'); return; }
+  if (w.refundIds.length) {
+    const { error } = await _sb.rpc('dues_mark_refunds_paid', { p_ids: w.refundIds, p_reason: reason.trim() });
+    if (error) { toast(`返金を記録できませんでした（何も記録していません）: ${A.errMsg(error)}`, 'error'); return; }
+  }
+  if (w.entryIds.length) {
+    const acc = w.cashId ?? cashAccounts()[0]?.id;
+    const { error } = await _sb.rpc('acct_settle', { p_ids: w.entryIds, p_account_id: acc, p_date: TODAY });
+    if (error) {
+      toast(`立替を精算済みにできませんでした${w.refundIds.length ? '（返金は「渡した」と記録済みです）' : ''}: ${A.errMsg(error)}`, 'error');
+      stopGiveWait(); closeModal('modal-give-qr'); loadAll().catch(() => {});
+      return;
+    }
+  }
+  showGiveDone(w, 'manual');
+}
+
+// ════════════════════════════════════════
+//  初期化
+// ════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!_sb || !getSessionUser()) return;
+  if (!A.isManager()) {
+    byId('no-access').textContent = `このページは${A.managerRolesText()}のみ使えます。`;
+    byId('no-access').hidden = false;
+    byId('btn-reload').hidden = true;
+    return;
+  }
+  A.renderWorkNav('cash-desk');
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  byId('btn-reload').addEventListener('click', () => loadAll().then(() => {
+    if (!S.mode) applyInitialMode();   // 最初の読み込みに失敗していたときは、ここで画面を出す
+    toast('最新の内容にしました', 'success');
+  }).catch(() => {}));
+  byId('btn-scan').addEventListener('click', startScan);
+  byId('btn-scan-stop').addEventListener('click', stopScan);
+  byId('give-list').addEventListener('click', (e) => { const b = e.target.closest('[data-member]'); if (b) openDetail(b.dataset.member); });
+  byId('btn-gq-close').addEventListener('click', () => closeModal('modal-give-qr'));
+  byId('btn-gq-manual').addEventListener('click', markGiveManual);
+  // 背景クリック・Esc で閉じたときも、受け取り待ちを止める
+  A.onModalClose('modal-give-qr', stopGiveWait);
+  try { await loadAll(); } catch { return; }
+  applyInitialMode();
+});
+
+function applyInitialMode() {
+  const params = new URLSearchParams(location.search);
+  const hash = location.hash.replace('#', '');
+  const member = params.get('member');
+  if (member) { setMode('give'); openDetail(member); return; }
+  // # が無いとき（サイドバー・上の帯から）は「渡す」。受け取るときは入口の「団費を受け取る」（#receive）から開く（11/25 団長）
+  setMode(['receive', 'give'].includes(hash) ? hash : 'give');
+}
+</script>
+</body>
+</html>

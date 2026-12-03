@@ -14,10 +14,11 @@
 //  アプリのバージョン（不具合報告に自動で添付されます）
 //   ・main に push されると GitHub Actions（.github/workflows/release.yml）が
 //     自動で書き換えます。手で編集しないでください。
-//   ・表記は「α 1.00」。節目で大きく上げるときは、タグ alpha-2.00 を手動で作成します。
+//   ・表記は「α 1.00」。節目で大きく上げるとき（2.00 など）だけ、main に入れる前に
+//     APP_VERSION をその版数に書き換えます（release.yml がその版数で公開します）。
 // ══════════════════════════════════════════════════════════
 const APP_STAGE   = 'α';
-const APP_VERSION = '1.06';
+const APP_VERSION = '2.00';
 const APP_RELEASED_AT = '2026-11-26';   // リリース日（自動で入ります）
 const APP_VERSION_LABEL = `${APP_STAGE} ${APP_VERSION}`;
 

@@ -1,0 +1,623 @@
+/* accounting.css — 会計（v2.00）の画面部品。js/accounting.js と ledger.html で使う */
+
+/* hidden 属性を必ず効かせる（.alert などの display 指定に負けて、隠したはずの部品が出るのを防ぐ） */
+[hidden] { display: none !important; }
+
+/* ── 団費: あなたの団費・期間の説明 ── */
+.dues-hero { background: var(--white); border: 2px solid var(--gold-400); border-radius: var(--radius-lg); padding: var(--space-5); display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-4); }
+.dues-hero__label { font-size: var(--text-xs); color: var(--gray-500); font-weight: 700; }
+.dues-hero__amount { font-family: var(--font-display); font-size: var(--text-3xl); font-weight: 700; color: var(--navy-800); line-height: 1.2; }
+.dues-hero__amount small { font-size: var(--text-sm); font-weight: 400; color: var(--gray-500); }
+.dues-hero__why { display: inline-block; margin-top: 4px; padding: 2px 10px; border-radius: var(--radius-full); background: var(--gold-100); color: #8a6d00; font-size: var(--text-xs); font-weight: 700; }
+.dues-hero__stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); align-content: start; }
+.dues-hero__stat { background: var(--gray-100); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.dues-hero__stat b { display: block; font-family: var(--font-numeric); font-size: var(--text-lg); color: var(--navy-800); }
+.dues-hero__stat b.warn { color: var(--danger); }
+.dues-hero__stat span { font-size: 11px; color: var(--gray-500); }
+.dues-timeline { list-style: none; margin: var(--space-3) 0 0; padding: 0; border-left: 3px solid var(--gold-300); }
+.dues-timeline li { position: relative; padding: var(--space-2) 0 var(--space-2) var(--space-4); font-size: var(--text-sm); color: var(--gray-700); }
+.dues-timeline li::before { content: ''; position: absolute; left: -7px; top: 14px; width: 11px; height: 11px; border-radius: 50%; background: var(--gold-500); }
+.dues-timeline li.is-rest::before { background: #7f8c8d; }
+.dues-timeline li.is-special::before { background: #e67e22; }
+.dues-timeline li.is-none::before { background: var(--gray-300); }
+.dues-timeline__when { font-weight: 700; color: var(--navy-800); margin-right: var(--space-2); }
+.dues-timeline__what { font-weight: 600; }
+.dues-timeline__fee { font-family: var(--font-numeric); margin-left: var(--space-2); }
+.dues-timeline__note { display: block; font-size: 11px; color: var(--gray-500); }
+.dues-note-card { background: var(--white); border: 1px solid var(--gray-200); border-left: 4px solid var(--info); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); font-size: var(--text-sm); color: var(--gray-700); }
+@media (max-width: 640px) {
+  .dues-hero { grid-template-columns: 1fr; padding: var(--space-4); }
+  .dues-hero__amount { font-size: var(--text-2xl); }
+}
+
+/* ── タブ ── */
+.acct-tabs {
+  display: flex; gap: var(--space-1); flex-wrap: wrap;
+  border-bottom: 1px solid var(--gray-200); margin-bottom: var(--space-5);
+}
+.acct-tab {
+  padding: var(--space-2) var(--space-4); border: none; background: transparent; cursor: pointer;
+  font-size: var(--text-sm); font-weight: 600; color: var(--gray-500);
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.acct-tab:hover { color: var(--navy-800); }
+.acct-tab.active { color: var(--navy-800); border-bottom-color: var(--gold-500); }
+.acct-tab .nav-badge, .acct-tab__count {
+  display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 9px;
+  background: var(--danger); color: #fff; font-size: 11px; line-height: 18px; text-align: center;
+}
+.acct-panel[hidden] { display: none; }
+
+/* ── 申請1行分 ── */
+.acct-row {
+  background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg);
+  padding: var(--space-4); margin-bottom: var(--space-3);
+}
+.acct-row__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2); }
+.acct-row__no { font-size: var(--text-xs); font-weight: 700; color: var(--gray-500); }
+.acct-row__remove {
+  border: none; background: transparent; font-size: 20px; line-height: 1; color: var(--gray-500); cursor: pointer;
+}
+.acct-row__remove:hover { color: var(--danger); }
+.acct-row__grid {
+  display: grid; gap: var(--space-3);
+  grid-template-columns: 150px 130px 1fr 130px;
+}
+.acct-f { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-xs); color: var(--gray-700); min-width: 0; }
+.acct-f[hidden] { display: none; }
+.acct-f > span { font-weight: 600; }
+.acct-f .required { color: var(--danger); font-weight: 700; }
+.acct-f--desc { grid-column: span 2; }
+.acct-f--vendor { grid-column: span 2; }
+.acct-row__photos { margin-top: var(--space-3); }
+.acct-row__photos[hidden] { display: none; }
+.acct-row__photo-btns { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.acct-row__photo-btns .btn { cursor: pointer; }
+.acct-row__photo-count { font-size: var(--text-xs); color: var(--gray-500); }
+.acct-row__thumbs { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+.acct-row__thumbs:empty { display: none; }
+.acct-thumb {
+  position: relative; width: 64px; height: 64px; border-radius: var(--radius-sm);
+  overflow: hidden; border: 1px solid var(--gray-200); background: var(--gray-100);
+}
+.acct-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.acct-thumb__pdf { display: flex; align-items: center; justify-content: center; height: 100%; font-weight: 700; color: var(--danger); }
+.acct-thumb__rm {
+  position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%;
+  border: none; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; line-height: 20px; cursor: pointer; padding: 0;
+}
+.acct-f--reason { margin-top: var(--space-3); }
+.acct-row__warn { margin-top: var(--space-2); }
+
+/* ── 申請フォームの下部 ── */
+.acct-submit-bar {
+  position: sticky; bottom: 0; z-index: 5;
+  display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap;
+  background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4); box-shadow: var(--shadow-md);
+}
+.acct-submit-bar__sum { margin-left: auto; font-size: var(--text-sm); color: var(--gray-700); }
+.acct-submit-bar__sum strong { font-family: var(--font-numeric); font-size: var(--text-lg); color: var(--navy-800); }
+
+/* ── 一覧 ── */
+.acct-toolbar { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; margin-bottom: var(--space-4); }
+.acct-toolbar .form-control { width: auto; }
+.acct-table-wrap { overflow-x: auto; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); }
+.acct-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.acct-table th, .acct-table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--gray-100); text-align: left; vertical-align: top; }
+.acct-table th { background: var(--gray-100); font-size: var(--text-xs); color: var(--gray-500); white-space: nowrap; }
+.acct-table td.num, .acct-table th.num { text-align: right; font-family: var(--font-numeric); white-space: nowrap; }
+.acct-table tr.is-void td { color: var(--gray-500); text-decoration: line-through; }
+.acct-table tr.is-void td.acct-actions { text-decoration: none; }
+.acct-table .acct-sub { display: block; font-size: var(--text-xs); color: var(--gray-500); margin-top: 2px; }
+.acct-table .acct-actions { white-space: nowrap; text-align: right; }
+.acct-table .acct-actions .btn { margin-left: 4px; }
+.acct-empty { text-align: center; padding: var(--space-10) var(--space-4); color: var(--gray-500); font-size: var(--text-sm); }
+.amount-income  { color: var(--success); }
+.amount-expense { color: var(--danger); }
+
+.acct-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.acct-summary__card { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); padding: var(--space-4); }
+.acct-summary__label { font-size: var(--text-xs); color: var(--gray-500); }
+.acct-summary__value { font-family: var(--font-numeric); font-size: var(--text-xl); font-weight: 700; color: var(--navy-800); }
+
+.acct-photo-btn { border: none; background: transparent; cursor: pointer; font-size: var(--text-xs); color: var(--navy-700); padding: 0; text-decoration: underline; }
+
+/* ── 写真のモーダル ── */
+.acct-photo-modal { max-width: 720px; }
+.acct-photo-list { display: grid; gap: var(--space-4); }
+.acct-photo img { width: 100%; max-height: 70vh; object-fit: contain; border: 1px solid var(--gray-200); border-radius: var(--radius-md); background: var(--gray-100); }
+.acct-photo figcaption { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-xs); color: var(--gray-500); margin-top: 4px; }
+.acct-request-modal { max-width: 760px; }
+.acct-request-modal .acct-row { border: none; padding: 0; }
+
+/* ── 締め ── */
+.acct-close-box { display: grid; gap: var(--space-3); max-width: 560px; }
+.acct-kv { display: flex; justify-content: space-between; padding: var(--space-2) 0; border-bottom: 1px dashed var(--gray-200); font-size: var(--text-sm); }
+.acct-kv strong { font-family: var(--font-numeric); }
+
+@media (max-width: 860px) {
+  .acct-row__grid { grid-template-columns: 1fr 1fr; }
+  .acct-f--desc, .acct-f--vendor { grid-column: span 2; }
+}
+@media (max-width: 480px) {
+  .acct-row { padding: var(--space-3); }
+  .acct-row__grid { grid-template-columns: 1fr; }
+  .acct-f--desc, .acct-f--vendor { grid-column: auto; }
+  .acct-submit-bar__sum { margin-left: 0; width: 100%; }
+}
+
+/* ════════ 画面調整（2026-11-05 団長の確認を受けて） ════════ */
+
+.acct-force-hide { display: none !important; }
+
+
+/* ── 選択（承認・精算）: 大きな選択ボックス＋行全体で選べる ── */
+.acct-pick { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 6px; margin: -6px; }
+.acct-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.acct-pick__box {
+  width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--gray-300); background: var(--white);
+  display: inline-flex; align-items: center; justify-content: center; transition: all var(--transition-fast);
+}
+.acct-pick__box::after {
+  content: ''; width: 8px; height: 14px; border: solid #fff; border-width: 0 3px 3px 0;
+  transform: rotate(45deg) translate(-1px, -1px); opacity: 0;
+}
+.acct-pick input:checked + .acct-pick__box { background: var(--gold-500); border-color: var(--gold-500); }
+.acct-pick input:checked + .acct-pick__box::after { opacity: 1; }
+.acct-pick input:focus-visible + .acct-pick__box { outline: 3px solid var(--gold-200); outline-offset: 2px; }
+.acct-pick--off { display: inline-block; font-size: 11px; color: var(--gray-500); line-height: 1.3; max-width: 72px; }
+.acct-table tr.acct-selectable { cursor: pointer; }
+.acct-table tr.acct-selectable:hover td { background: #fffbef; }
+.acct-table tr.is-selected td { background: var(--gold-100); }
+.acct-table .acct-pick-cell { width: 56px; text-align: center; vertical-align: middle; }
+.acct-table tr.acct-group td { background: var(--gray-100); font-weight: 700; }
+
+.acct-select-bar {
+  position: sticky; bottom: 0; z-index: 5; margin-top: var(--space-3);
+  display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap;
+  background: var(--navy-800); color: #fff; border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4); box-shadow: var(--shadow-lg);
+}
+.acct-select-bar__info { font-size: var(--text-sm); }
+.acct-select-bar__info strong { font-family: var(--font-numeric); font-size: var(--text-lg); color: var(--gold-300); }
+.acct-select-bar__opt { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-xs); flex-wrap: wrap; }
+.acct-select-bar__opt .form-control { width: auto; min-width: 120px; padding-top: 6px; padding-bottom: 6px; }
+.acct-select-bar .btn-outline { color: #fff; border-color: rgba(255,255,255,.5); background: transparent; }
+.acct-select-bar__go { margin-left: auto; }
+.acct-select-bar__go .btn { min-width: 150px; min-height: 44px; font-size: var(--text-base); }
+.acct-select-bar__go .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ── 訂正 ── */
+.acct-orig { background: var(--gray-100); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+.acct-orig__label { font-size: var(--text-xs); font-weight: 700; color: var(--gray-500); margin-bottom: 4px; }
+.acct-orig__main { font-weight: 700; color: var(--navy-800); }
+.acct-orig__sub { font-size: var(--text-xs); color: var(--gray-700); margin-top: 2px; }
+.acct-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-bottom: var(--space-4); }
+.acct-choice__item { position: relative; cursor: pointer; }
+.acct-choice__item input { position: absolute; opacity: 0; }
+.acct-choice__card {
+  display: block; height: 100%; border: 2px solid var(--gray-200); border-radius: var(--radius-md);
+  padding: var(--space-3); transition: all var(--transition-fast); background: var(--white);
+}
+.acct-choice__card strong { display: block; color: var(--navy-800); font-size: var(--text-sm); margin-bottom: 2px; }
+.acct-choice__card span { font-size: var(--text-xs); color: var(--gray-500); line-height: 1.5; }
+.acct-choice__item input:checked + .acct-choice__card { border-color: var(--gold-500); background: var(--gold-100); }
+.acct-choice__item input:focus-visible + .acct-choice__card { outline: 3px solid var(--gold-200); }
+.acct-diff {
+  border: 2px dashed var(--gold-400); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
+  margin-top: var(--space-4); font-size: var(--text-sm);
+}
+.acct-diff__label { font-size: var(--text-xs); font-weight: 700; color: var(--gray-500); margin-bottom: 4px; }
+.acct-diff__flow { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; font-family: var(--font-numeric); font-size: var(--text-lg); font-weight: 700; color: var(--navy-800); }
+.acct-diff__arrow { color: var(--gold-500); }
+.acct-diff__rows { margin: var(--space-2) 0 0 1.2em; font-size: var(--text-xs); color: var(--gray-700); }
+.badge-corr { background: #efe7fb; color: #6b3fa0; }
+.acct-corr-note { display: block; margin-top: 4px; padding: 4px 8px; border-left: 3px solid #b48be0; background: #faf6ff; font-size: var(--text-xs); color: var(--gray-700); }
+.acct-form-row { display: grid; grid-template-columns: 180px 1fr; gap: var(--space-3); margin-top: var(--space-3); }
+
+/* ── 期間の切り替え ── */
+.acct-period { display: inline-flex; align-items: center; gap: var(--space-2); }
+.acct-period strong { min-width: 110px; text-align: center; font-size: var(--text-sm); }
+
+/* ── スマホ: 表を1件1カードに組み替える（横スクロールなし）・文字を少し小さく ── */
+@media (max-width: 640px) {
+  .acct-tabs { gap: 0; }
+  .acct-tab { flex: 1 1 33%; padding: var(--space-2) 2px; font-size: 12px; text-align: center; }
+  .acct-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+  .acct-toolbar > * { min-width: 0; }
+  .acct-toolbar .form-control { width: 100%; min-width: 0 !important; font-size: 14px; }
+  .acct-toolbar .acct-span-2, .acct-toolbar .acct-period { grid-column: span 2; justify-content: center; }
+  .acct-toolbar label { font-size: 12px; }
+
+  .acct-table-wrap { overflow: visible; border: none; background: transparent; }
+  .acct-table, .acct-table tbody, .acct-table tr, .acct-table td { display: block; width: 100%; }
+  .acct-table thead { display: none; }
+  .acct-table tr {
+    position: relative; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-3) var(--space-2); margin-bottom: var(--space-2);
+  }
+  .acct-table td { border: none; padding: 2px 0; font-size: 13px; overflow-wrap: anywhere; }
+  .acct-table td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 11px; font-weight: 700; color: var(--gray-500); margin-top: 4px;
+  }
+  .acct-table td.num { text-align: left; font-size: 15px; }
+  .acct-table td:empty { display: none; }
+  .acct-table .acct-actions { text-align: left; white-space: normal; padding-top: var(--space-2); }
+  .acct-table .acct-actions .btn { margin: 4px 6px 0 0; min-height: 36px; }
+  .acct-table .acct-pick-cell { position: absolute; top: var(--space-3); right: var(--space-3); width: auto; }
+  .acct-table tr.acct-selectable { padding-right: 64px; }
+  .acct-table tr.acct-group { border: none; padding: 0; margin: var(--space-3) 0 var(--space-1); background: transparent; }
+  .acct-table tr.acct-group td { background: transparent; font-size: 13px; }
+  .acct-empty { padding: var(--space-6) var(--space-2); }
+
+  .acct-summary { grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+  .acct-summary__card { padding: var(--space-3); }
+  .acct-summary__value { font-size: var(--text-lg); }
+
+  .acct-select-bar { padding: var(--space-3); gap: var(--space-2); }
+  .acct-select-bar__info, .acct-select-bar__opt, .acct-select-bar__go { width: 100%; margin-left: 0; }
+  .acct-select-bar__opt .form-control { flex: 1; min-width: 0; }
+  .acct-select-bar__go .btn { width: 100%; }
+
+  .acct-choice { grid-template-columns: 1fr; }
+  .acct-form-row { grid-template-columns: 1fr; }
+  .acct-diff__flow { font-size: var(--text-base); }
+  .acct-submit-bar .btn-gold { width: 100%; min-height: 44px; }
+}
+
+/* ── 団費の状態（団員×月） ── */
+.dues-st { display: inline-block; min-width: 4.2em; padding: 2px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; }
+.dues-st--paid     { background: rgba(39,174,96,.14);  color: #1e8449; }
+.dues-st--partial  { background: rgba(243,156,18,.18); color: #a66300; }
+.dues-st--reported { background: rgba(41,128,185,.14); color: #1a5276; }
+.dues-st--unpaid   { background: rgba(192,57,43,.14);  color: var(--danger); }
+.dues-st--due      { background: rgba(192,57,43,.06);  color: var(--danger); border: 1px dashed rgba(192,57,43,.5); }
+.dues-st--upcoming { background: var(--gray-100); color: var(--gray-500); }
+.dues-st--rest     { background: rgba(127,140,141,.16); color: #566573; }
+.dues-st--none     { background: transparent; color: var(--gray-300); }
+.dues-months { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0; }
+.dues-month-pick { position: relative; cursor: pointer; }
+.dues-month-pick input { position: absolute; opacity: 0; }
+.dues-month-pick span {
+  display: inline-flex; flex-direction: column; align-items: center; min-width: 84px; padding: var(--space-2) var(--space-3);
+  border: 2px solid var(--gray-200); border-radius: var(--radius-md); background: var(--white); font-size: var(--text-sm); font-weight: 700; color: var(--navy-800);
+}
+.dues-month-pick span small { font-size: 11px; font-weight: 500; color: var(--gray-500); }
+.dues-month-pick input:checked + span { border-color: var(--gold-500); background: var(--gold-100); }
+.dues-month-pick input:focus-visible + span { outline: 3px solid var(--gold-200); }
+
+/* ── 団費管理: 団員×12か月のマス ── */
+.dues-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; min-width: 0; }
+.dues-cell {
+  border: none; border-radius: 6px; padding: 4px 0 3px; cursor: pointer; font-size: 10px; line-height: 1.2;
+  display: flex; flex-direction: column; align-items: center; min-width: 0; font-weight: 700;
+}
+.dues-cell small { font-size: 10px; font-weight: 600; }
+.dues-cell:hover { outline: 2px solid var(--gold-400); }
+.dues-cell.dues-st--none { background: var(--gray-100); color: var(--gray-300); cursor: default; }
+.dues-member { min-width: 180px; }
+.dues-member__name { font-weight: 700; color: var(--navy-800); }
+.dues-member__meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; font-size: 11px; color: var(--gray-500); }
+.dues-member__meta select { font-size: 11px; padding: 2px 4px; border: 1px solid var(--gray-300); border-radius: 6px; background: var(--white); }
+.dues-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-3); font-size: 11px; }
+.dues-flag { display: inline-block; padding: 0 6px; border-radius: var(--radius-full); font-size: 10px; font-weight: 700; }
+.dues-flag--warn { background: rgba(192,57,43,.12); color: var(--danger); }
+.dues-flag--info { background: rgba(41,128,185,.12); color: #1a5276; }
+.dues-flag--review { background: rgba(243,156,18,.18); color: #a66300; }
+.dues-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.dues-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); align-items: end; margin-top: var(--space-2); }
+.dues-form .form-group { margin: 0; }
+.qr-video-wrap { position: relative; max-width: 360px; margin: var(--space-3) 0; border-radius: var(--radius-lg); overflow: hidden; background: #000; }
+.qr-video-wrap video { width: 100%; display: block; }
+@media (max-width: 640px) {
+  .dues-cells { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .acct-table td.dues-cells-td { grid-column: 1 / -1; }
+  .acct-table td.dues-member-td { grid-column: 1 / -1; }
+  .dues-detail-grid { grid-template-columns: 1fr; }
+}
+
+/* ── 見出し（団費登録画面「MEMBERSHIP FEE 区分・会員費」と同じ形） ── */
+.acct-section { margin-bottom: var(--space-8); }
+.acct-section__head { margin-bottom: var(--space-4); }
+.acct-section__title { font-size: var(--text-xl); font-weight: 700; color: var(--navy-800); }
+
+/* ── スマホ: カードの中を2列に並べて縦幅を抑える ── */
+@media (max-width: 640px) {
+  .acct-table tr {
+    display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense;
+    column-gap: var(--space-3); row-gap: 2px;
+  }
+  .acct-table td { display: block; width: auto; min-width: 0; padding: 1px 0; }
+  .acct-table td[data-label]::before { margin-top: 2px; font-size: 10px; }
+  /* 横幅いっぱいにする項目 */
+  .acct-table td[data-label="内容"],
+  .acct-table td[data-label="申請・承認"],
+  .acct-table td[data-label="メモ・解除の理由"],
+  .acct-table td[data-label="イベント"],
+  .acct-table td.acct-actions,
+  .acct-table td.acct-empty,
+  .acct-table tr.acct-group td { grid-column: 1 / -1; }
+  .acct-table td[data-label="内容"] strong { font-size: 14px; }
+  .acct-table .acct-sub { font-size: 11px; }
+  .acct-table td.num { font-size: 14px; font-weight: 700; }
+  .acct-table .acct-actions { padding-top: var(--space-1); }
+  .acct-table .acct-actions .btn { min-height: 34px; padding-top: 4px; padding-bottom: 4px; }
+  .acct-table tr.acct-group { display: block; }
+  .acct-corr-note { margin-top: 2px; }
+  .acct-section__title { font-size: var(--text-lg); }
+}
+
+/* ═════ 別の画面（活動登録・楽譜管理）からの申請（v2.00 段階4） ═════ */
+/* 一覧の印: 申請がある行だけ「申請 2」。黄＝承認待ちがある／緑＝すべて承認済み */
+.acct-src-mark {
+  display: inline-flex; align-items: center; gap: 2px; vertical-align: middle;
+  border: 1px solid; border-radius: var(--radius-full); padding: 0 7px; min-height: 22px;
+  font-size: 11px; font-weight: 800; line-height: 1.6; cursor: pointer; background: none;
+}
+.acct-src-mark { white-space: nowrap; }
+.acct-src-mark--wait { color: #9a6700; background: #fff4d6; border-color: #f3d37a; }
+.acct-src-mark--ok   { color: #1e7b34; background: #e6f4ea; border-color: #b7dfc3; }
+.acct-src-mark:focus-visible { outline: 2px solid var(--gold-500); outline-offset: 2px; }
+/* 活動登録: 列の幅を広げないよう「編集」の下に小さく出す */
+.acct-src-under { margin-top: 3px; line-height: 1; }
+.acct-src-under .acct-src-mark { min-height: 18px; padding: 0 6px; font-size: 10px; font-weight: 700; }
+/* 編集画面の「会計」欄 */
+.acct-src-box { border: 1px solid var(--gray-200); border-radius: var(--radius-md); }
+.acct-src-box summary {
+  list-style: none; cursor: pointer; padding: var(--space-3) var(--space-4);
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+  font-size: var(--text-sm); font-weight: 700; color: var(--navy-800);
+}
+.acct-src-box summary::-webkit-details-marker { display: none; }
+.acct-src-box__toggle::after { content: "▾ 開く"; font-size: var(--text-xs); font-weight: 500; color: var(--gray-500); }
+.acct-src-box[open] .acct-src-box__toggle::after { content: "▴ 閉じる"; }
+.acct-src-box__list { border-top: 1px solid var(--gray-200); padding: var(--space-3) var(--space-4); }
+.acct-src-item {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) 0; border-bottom: 1px dashed var(--gray-200); font-size: var(--text-sm);
+}
+.acct-src-item:last-of-type { border-bottom: none; }
+.acct-src-box__foot { margin-top: var(--space-3); }
+.acct-src-note { margin: var(--space-2) 0 0; font-size: var(--text-xs); color: var(--gray-500); }
+.acct-src-note--warn { margin: 0 0 var(--space-3); color: #8a5a00; background: #fff8e6; border: 1px solid #f1d79a; border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+/* 申請フォームの「自動」の印・二重申請の注意 */
+.acct-auto { margin-left: 6px; font-size: 10.5px; font-weight: 700; color: #8a6f1e; background: rgba(201,168,76,.18); border-radius: var(--radius-full); padding: 0 6px; }
+.acct-request-warn {
+  background: #fff4d6; border: 1px solid #f3d37a; border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); font-size: var(--text-sm); color: #5c4100;
+}
+.acct-request-warn ul { margin: var(--space-1) 0; padding-left: 1.2em; }
+/* 新規追加の保存後の選択 */
+.acct-saved { max-width: 420px; }
+.acct-saved .modal__body { text-align: center; }
+.acct-saved__icon {
+  width: 48px; height: 48px; margin: 0 auto; border-radius: 50%; background: #e6f4ea; color: #1e7b34;
+  display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800;
+}
+.acct-saved__title { margin: var(--space-3) 0 0; font-weight: 800; color: var(--navy-800); font-size: var(--text-lg); }
+.acct-saved__detail { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--gray-500); }
+.acct-saved__choice { display: grid; gap: var(--space-3); margin-top: var(--space-5); }
+.acct-saved__choice .btn { justify-content: center; min-height: 44px; }
+.acct-saved__note { margin: var(--space-3) 0 0; font-size: var(--text-xs); color: var(--gray-500); }
+.acct-src-item .acct-sub { display: block; font-size: var(--text-xs); color: var(--gray-500); margin-top: 1px; }
+/* スマホでは一覧の印を押しやすい大きさに（監査 ux D） */
+@media (max-width: 640px) {
+  .acct-src-mark { min-height: 32px; padding: 0 10px; font-size: 12px; }
+  .acct-src-under .acct-src-mark { min-height: 26px; padding: 0 8px; font-size: 11px; }
+}
+
+/* ════════════════════════════════════════
+   会計管理（v2.00 §20）: 入口・作業の切り替え・締めまでの手順・現金の受け渡し
+   ════════════════════════════════════════ */
+/* 作業の切り替え（備品管理の eq-worknav と同じ形） */
+/* 作業画面の上の固定の帯（v2.00 M5 Q11）: 作業の切り替え1行＋タブ1行。ページ名と更新は小さく1行 */
+.acct-work .page-header { margin-bottom: var(--space-2); padding-bottom: 0; border-bottom: 0; align-items: center; }
+.acct-work .page-header__eyebrow { display: none; }
+.acct-work .page-header__title { font-size: var(--text-lg); }
+.acct-work .page-header__actions .btn { padding: 4px 12px; min-height: 32px; font-size: var(--text-xs); }
+.acct-work .page-header { flex-direction: row; justify-content: space-between; gap: var(--space-2); }
+.acct-work .page-header__actions { width: auto; flex-wrap: nowrap; }
+.acct-work .page-header__actions .btn { flex: 0 0 auto; min-width: 0; }
+@media (max-width: 768px) {
+  .acct-work .page-header { flex-direction: row; align-items: center; margin-bottom: var(--space-2); padding-bottom: 0; }
+  .acct-work .page-header__title { font-size: var(--text-lg); }
+}
+.acct-sticky {
+  position: sticky; top: var(--header-height); z-index: 40;
+  background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg);
+  margin-bottom: var(--space-5); box-shadow: 0 2px 6px rgba(13,27,42,.06);
+}
+.acct-worknav { display: flex; gap: 2px; align-items: center; padding: 4px 6px; overflow-x: auto; scrollbar-width: none; }
+.acct-worknav::-webkit-scrollbar { display: none; }
+.acct-worknav__home { font-size: var(--text-sm); font-weight: 700; color: var(--info); padding: 10px 6px; min-height: 40px; display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
+.acct-worknav__home:hover { color: var(--navy-800); }
+.acct-worknav__sep { color: var(--gray-300); margin: 0 2px; }
+.acct-worknav__item {
+  display: inline-flex; align-items: center; padding: 6px 12px; min-height: 40px; border-radius: var(--radius-md); white-space: nowrap;
+  font-size: var(--text-sm); font-weight: 600; color: var(--gray-700); text-decoration: none;
+}
+.acct-worknav__item:hover { background: var(--gray-100); color: var(--navy-800); }
+.acct-worknav__item.is-active { background: var(--navy-800); color: #fff; }
+.acct-sticky .acct-tabs {
+  flex-wrap: nowrap; overflow-x: auto; margin: 0; padding: 0 6px; border-top: 1px solid var(--gray-200); border-bottom: 0;
+  scrollbar-width: none;
+}
+.acct-sticky .acct-tabs::-webkit-scrollbar { display: none; }
+.acct-sticky .acct-tab { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
+@media (max-width: 768px) {
+  .acct-sticky { margin-left: calc(-1 * var(--space-3)); margin-right: calc(-1 * var(--space-3)); border-radius: 0; border-left: 0; border-right: 0; }
+}
+@media (max-width: 640px) {
+  .acct-sticky .acct-tab { flex: 0 0 auto; padding: 10px 10px; font-size: 13px; }
+}
+
+/* ── 作業画面の共通の部品（v2.00 M5）: 件数の要約・畳む・この画面について・常に出す説明・種類の切り替え ── */
+.acct-kpis { display: flex; gap: var(--space-2); margin-bottom: var(--space-3); flex-wrap: wrap; }
+.acct-kpis:empty { display: none; }
+.acct-kpi {
+  flex: 1 1 0; min-width: 96px; max-width: 200px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-md);
+  padding: 8px 6px; text-align: center; font-size: 11px; color: var(--gray-500); line-height: 1.35; font-family: inherit;
+}
+.acct-kpi b { display: block; font-size: 18px; color: var(--navy-800); font-family: var(--font-numeric); }
+.acct-kpi.is-warn b { color: #c0392b; }
+button.acct-kpi { cursor: pointer; }
+button.acct-kpi:hover { border-color: var(--gold-500); }
+.acct-kpi.is-on { border-color: var(--navy-800); box-shadow: 0 0 0 1px var(--navy-800) inset; }
+.acct-more { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-md); margin: 0 0 var(--space-3); }
+.acct-more > summary { cursor: pointer; padding: 10px 12px; font-size: var(--text-sm); font-weight: 700; color: var(--navy-800); list-style: none; min-height: 40px; }
+.acct-more > summary::-webkit-details-marker { display: none; }
+.acct-more > summary::after { content: ' ▾'; color: var(--gray-500); }
+.acct-more[open] > summary::after { content: ' ▴'; }
+.acct-more > :not(summary) { margin: 0 12px 12px; }
+.acct-more__state { font-weight: 400; color: var(--gray-500); font-size: var(--text-xs); }
+.acct-more--section > summary { font-size: var(--text-base); }
+.acct-about { margin: 0 0 var(--space-3); font-size: var(--text-sm); }
+.acct-about > summary { cursor: pointer; color: var(--info); font-size: var(--text-xs); font-weight: 700; list-style: none; padding: 4px 0; display: inline-block; }
+.acct-about > summary::-webkit-details-marker { display: none; }
+.acct-about > summary::after { content: ' ▾'; }
+.acct-about[open] > summary::after { content: ' ▴'; }
+.acct-about__body { margin-top: var(--space-2); padding: 10px 12px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-md); color: var(--gray-700); }
+.acct-about__body p { margin: 0 0 var(--space-2); }
+.acct-explain { background: #e8f0fb; border: 1px solid #c9dbf3; border-radius: var(--radius-md); padding: 10px 12px; font-size: var(--text-sm); color: #1e3a5f; margin-bottom: var(--space-3); line-height: 1.7; }
+.acct-explain b { color: var(--navy-800); }
+.acct-subhead { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-sm); font-weight: 800; color: var(--navy-800); }
+.acct-subhead small { display: block; font-weight: 400; color: var(--gray-500); font-size: var(--text-xs); }
+.acct-note-wait { color: #9a6700; }
+.acct-donelist { list-style: none; padding: 0; font-size: var(--text-sm); }
+.acct-donelist li { padding: 6px 0; border-top: 1px solid var(--gray-100); }
+.acct-donelist li:first-child { border-top: 0; }
+.acct-seg { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: var(--space-2); }
+.acct-seg__btn {
+  border: 1px solid var(--gray-300, #d1d5db); background: var(--white); color: var(--gray-700); border-radius: var(--radius-full);
+  padding: 8px 14px; font-size: var(--text-sm); font-weight: 700; cursor: pointer; min-height: 40px; font-family: inherit;
+}
+.acct-seg__btn.is-active { background: var(--navy-800); border-color: var(--navy-800); color: #fff; }
+.acct-seg__zero { color: var(--gray-400, #9ca3af); font-weight: 400; margin-left: 2px; }
+.acct-seg__btn.is-active .acct-seg__zero { color: rgba(255,255,255,.6); }
+@media (max-width: 640px) {
+  .acct-kpi { min-width: 0; max-width: none; }
+  .acct-seg__btn { flex: 1 1 calc(50% - 6px); }
+}
+
+/* ── 月の締め（v2.00 M5 Q12）: 行ごとの印・差額の色・締められない理由 ── */
+.acct-chks { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-md); padding: 2px 12px; }
+.acct-chk { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 1px solid var(--gray-100); font-size: var(--text-sm); }
+.acct-chk:first-child { border-top: 0; }
+.acct-chk__mk { flex: 0 0 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.acct-chk__mk--ng { background: #c0392b; color: #fff; }
+.acct-chk__mk--warn { background: #f1c40f; color: #5a4300; }
+.acct-chk__mk--ok { background: #1e7b34; color: #fff; }
+.acct-chk__mk--info { background: var(--gray-200); color: var(--gray-500); }
+.acct-chk__t { flex: 1; min-width: 0; }
+.acct-chk__t small { display: block; color: var(--gray-500); font-size: 11.5px; }
+.acct-chk__v { white-space: nowrap; font-family: var(--font-numeric); }
+.acct-diff-line { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--white); border: 1px solid var(--gray-200); color: var(--gray-500); font-size: var(--text-sm); }
+.acct-diff-line b { font-family: var(--font-numeric); }
+.acct-diff-line.is-ok { background: #e6f4ea; border-color: #b7dfc2; color: #1e7b34; }
+.acct-diff-line.is-diff { background: #fff4d6; border-color: #f1d79a; color: #9a6700; }
+.acct-block { background: #fdecea; border: 1px solid #f3b8b1; border-radius: var(--radius-md); padding: 10px 12px; color: #8e2a1f; font-size: var(--text-sm); }
+.acct-block p { margin: 0; }
+.acct-block p + p { margin-top: 4px; }
+.acct-block a { font-weight: 700; color: #c0392b; white-space: nowrap; }
+.acct-note-ok { color: #1e7b34; }
+#btn-close-month:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 現金の受け渡し（v2.00 M5）: 受け取るボタンを大きく */
+.acct-scan-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); max-width: 560px; }
+.acct-scan-btn { flex: 1; justify-content: center; min-height: 56px; font-size: var(--text-base); font-weight: 700; }
+.acct-scan-btn .qr-ico { width: 22px; height: 22px; }
+
+/* ── 入口（v2.00 M5）: お金の状況・今やること・締めの進み具合・ほかの作業 ── */
+.acct-hub2 { max-width: 640px; }
+.acct-asof { margin: calc(-1 * var(--space-3)) 0 var(--space-4); font-size: var(--text-xs); color: var(--gray-500); display: flex; align-items: center; gap: 8px; }
+.acct-asof__btn { border: 0; background: none; padding: 10px 8px; margin: -10px 0; color: var(--info); font-weight: 700; font-size: var(--text-xs); cursor: pointer; text-decoration: underline; }
+.acct-box { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); padding: var(--space-4); margin-bottom: var(--space-4); }
+.acct-box__title { margin: 0 0 var(--space-3); font-size: var(--text-base); font-weight: 800; color: var(--navy-800); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.acct-box__hint { font-size: var(--text-xs); font-weight: 400; color: var(--gray-500); }
+.acct-flow { margin-bottom: var(--space-3); }
+.acct-flow__name { font-size: var(--text-xs); font-weight: 700; color: var(--gray-700, #374151); margin-bottom: 4px; }
+.acct-flow__line { display: flex; align-items: stretch; gap: 4px; }
+.acct-flow__arrow { color: var(--gray-400, #9ca3af); font-size: 11px; align-self: center; flex: 0 0 auto; }
+.acct-chip {
+  flex: 1 1 0; min-width: 0; text-align: center; border-radius: var(--radius-md); padding: 6px 4px; min-height: 48px;
+  font-size: 11px; line-height: 1.3; text-decoration: none; border: 1px solid transparent;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.acct-chip b { display: block; font-size: 17px; }
+.acct-chip--act  { background: #fdecea; color: #c0392b; border-color: #f3b8b1; }
+.acct-chip--wait { background: #fff4d6; color: #9a6700; border-color: #f1d79a; }
+.acct-chip--done { background: var(--gray-100); color: var(--gray-500); }
+.acct-chip:hover, .acct-chip:focus-visible { box-shadow: 0 0 0 2px rgba(201,168,76,.45); }
+.acct-legend { margin: var(--space-2) 0 0; font-size: 11px; color: var(--gray-500); }
+.acct-legend span { display: inline-block; padding: 0 6px; border-radius: 4px; font-weight: 700; }
+.acct-receive-btn {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 var(--space-4); min-height: 64px;
+  background: var(--gold-500); color: var(--navy-900); border: 1px solid var(--gold-400); border-radius: var(--radius-lg); text-decoration: none;
+  box-shadow: 0 2px 8px rgba(201,168,76,.35);
+}
+.acct-receive-btn:hover, .acct-receive-btn:focus-visible { filter: brightness(1.05); }
+.acct-receive-btn .qr-ico { width: 28px; height: 28px; flex: 0 0 28px; }
+.acct-receive-btn__main { flex: 1; min-width: 0; }
+.acct-receive-btn__main b { display: block; font-size: 17px; }
+.acct-receive-btn__main small { display: block; font-size: 12px; }
+.acct-receive-btn__go { font-size: 24px; line-height: 1; }
+.acct-eyebrow { margin: 0 0 var(--space-2); font-size: var(--text-xs); font-weight: 700; letter-spacing: .08em; color: var(--gold-700, #8a6f1e); }
+.acct-todo {
+  display: flex; align-items: center; gap: 10px; padding: 12px; margin-bottom: var(--space-2);
+  background: var(--white); border: 1px solid var(--gray-200); border-left: 5px solid #c0392b; border-radius: var(--radius-md);
+  color: inherit; text-decoration: none;
+}
+.acct-todo:hover, .acct-todo:focus-visible { border-color: var(--gold-500); border-left-color: #c0392b; }
+.acct-todo__main { flex: 1; min-width: 0; }
+.acct-todo__main b { display: block; color: var(--navy-800); font-size: 15px; }
+.acct-todo__main span { color: var(--gray-500); font-size: var(--text-xs); }
+.acct-todo__n { font-size: 20px; font-weight: 800; color: #c0392b; white-space: nowrap; }
+.acct-todo__n small { font-size: 11px; margin-left: 1px; }
+.acct-todo-none { padding: 12px; margin: 0 0 var(--space-2); background: var(--white); border: 1px dashed var(--gray-300, #d1d5db); border-radius: var(--radius-md); color: var(--gray-500); text-align: center; }
+.acct-fold { background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); margin: var(--space-3) 0; }
+.acct-fold > summary { list-style: none; cursor: pointer; padding: 12px; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.acct-fold > summary::-webkit-details-marker { display: none; }
+.acct-fold > summary::after { content: '▾'; color: var(--gray-500); }
+.acct-fold[open] > summary::after { content: '▴'; }
+.acct-fold__sum { flex: 1; min-width: 0; }
+.acct-fold__sum b { color: var(--navy-800); }
+.acct-fold__note { font-size: var(--text-xs); color: var(--gray-500); margin-left: 4px; }
+.acct-fold__body { padding: 0 12px 12px; }
+.acct-prog { display: flex; gap: 3px; margin-top: 6px; }
+.acct-prog i { flex: 1; height: 6px; border-radius: 3px; background: var(--gray-200); }
+.acct-prog i.on { background: #1e7b34; }
+.acct-steps2 { list-style: none; margin: 0; padding: 0; }
+.acct-step2 a { display: flex; align-items: flex-start; gap: 8px; padding: 9px 0; border-top: 1px solid var(--gray-100); color: inherit; text-decoration: none; font-size: var(--text-sm); }
+.acct-step2__mk { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; border: 2px solid var(--gray-300, #d1d5db); color: var(--gray-500); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.acct-step2__t { flex: 1; min-width: 0; }
+.acct-step2__go { color: var(--gray-400, #9ca3af); }
+.acct-step2.is-done .acct-step2__mk { background: #1e7b34; border-color: #1e7b34; color: #fff; }
+.acct-step2.is-done .acct-step2__t { color: var(--gray-500); text-decoration: line-through; }
+.acct-step2.is-next .acct-step2__mk { border-color: #c0392b; color: #c0392b; }
+.acct-step2.is-next .acct-step2__t { font-weight: 700; color: var(--navy-800); }
+.acct-linkrow { display: block; padding: 10px 0; border-top: 1px solid var(--gray-100); color: var(--navy-800); text-decoration: none; font-size: var(--text-sm); font-weight: 600; }
+.acct-linkrow:first-child { border-top: 0; }
+.acct-linkrow span { display: block; color: var(--gray-500); font-size: 11.5px; font-weight: 400; }
+
+/* 現金の受け渡し */
+.acct-give-list { max-width: 560px; }
+.acct-give-row {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); width: 100%;
+  padding: 12px; border: 0; border-bottom: 1px solid var(--gray-200); background: none; text-align: left; cursor: pointer; font: inherit;
+}
+.acct-give-row:hover { background: var(--gray-100); }
+.acct-give-row small { display: block; color: var(--gray-500); font-size: var(--text-xs); }
+.acct-give-row strong { font-family: var(--font-numeric); color: var(--navy-800); white-space: nowrap; }
+.acct-give-row[disabled] { cursor: default; opacity: .7; }
+.acct-give-box { max-width: 560px; background: var(--white); border: 1px solid var(--gray-200); border-radius: var(--radius-lg); padding: var(--space-4); }
+.acct-give-item { display: flex; align-items: center; gap: var(--space-2); padding: 8px 0; border-bottom: 1px dashed var(--gray-200); cursor: pointer; }
+.acct-give-item:last-of-type { border-bottom: 0; }
+.acct-give-item span { flex: 1; }
+.acct-give-item .num { font-family: var(--font-numeric); white-space: nowrap; }
+.acct-give-total { display: flex; justify-content: space-between; margin-top: var(--space-2); padding-top: var(--space-2); border-top: 2px solid var(--navy-800); font-weight: 800; color: var(--navy-800); }
+.acct-give-note { margin-top: var(--space-3); background: #fffaf0; border: 1px solid #e6cf8a; border-radius: var(--radius-md); padding: var(--space-3); font-size: var(--text-sm); }
+.acct-pill { display: inline-block; padding: 0 7px; border-radius: var(--radius-full); font-size: 11px; font-weight: 700; background: #e8f0fb; color: #1f4e8c; margin-left: 4px; }
+/* 団員の「受け取るお金」 */
+.acct-receive { border: 1px solid #e6cf8a; background: #fffaf0; border-radius: var(--radius-lg); padding: var(--space-4); margin-bottom: var(--space-5); }
+.acct-receive__title { font-weight: 800; color: var(--navy-800); font-size: var(--text-lg); }

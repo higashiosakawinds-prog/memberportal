@@ -21,12 +21,15 @@ higasui/
     │   └── register.html   # 新規登録
     ├── scores.html         # 楽譜管理
     ├── distribution.html   # 配布・貸出管理
-    ├── repertoire.html     # 曲目リスト
     ├── ledger.html         # 出納帳
     ├── dues.html           # 団費収入
-    ├── instruments.html    # 楽器一覧
-    ├── instrument-lending.html  # 楽器貸出管理
-    ├── qrcode.html         # QRコード印刷
+    ├── instruments.html    # 備品一覧
+    ├── equipment.html      # 備品管理（作業の選択）
+    ├── eq-scan.html        # QR 読み取り・棚卸し
+    ├── eq-history.html     # 移動履歴
+    ├── eq-admin.html       # QR コード管理（場所・車両・ラベル印刷）
+    ├── instrument-lending.html  # 貸出（誓約書）
+    ├── pledge-form.html    # 誓約書の入力（ログイン不要）
     ├── contact.html        # 連絡網
     ├── requests.html       # 団員申請
     └── members.html        # 団員一覧

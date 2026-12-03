@@ -389,6 +389,7 @@ ul, ol { list-style: none; }
 }
 
 .btn svg { width: 16px; height: 16px; }
+.btn .qr-ico { flex: 0 0 auto; }   /* QR のマーク（v2.00 M5 Q8） */
 
 .btn-primary {
   background: var(--navy-700);

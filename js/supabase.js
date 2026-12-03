@@ -223,28 +223,8 @@ function initSupabase() {
 }
 
 // ── 認証ヘルパー ──
+//   ※ ログインは pages/auth/login.html が行う（ここに signIn は置かない。2026-11-18 未使用のため削除）
 const Auth = {
-  async signIn(email, password) {
-    if (!_sb) return { error: { message: 'Supabase未接続' } };
-    const { data, error } = await _sb.auth.signInWithPassword({ email, password });
-    if (data?.user) {
-      const { data: profile } = await DB.profiles.get(data.user.id);
-      if (profile) {
-        // roles は text[] 配列。旧形式（role: text）との互換性も維持
-        const roles = Array.isArray(profile.roles) && profile.roles.length > 0
-          ? profile.roles
-          : [profile.role].filter(Boolean);
-        localStorage.setItem('hs_user', JSON.stringify({
-          id:    profile.id,
-          name:  `${profile.last_name}${profile.first_name}`,
-          roles: roles,
-          part:  profile.part,
-        }));
-      }
-    }
-    return { data, error };
-  },
-
   async signOut() {
     await window.HigasuiPWA?.push?.detach?.();
     if (_sb) {
@@ -253,6 +233,7 @@ const Auth = {
       if (error) await _sb.auth.signOut({ scope: 'local' });
     }
     localStorage.removeItem('hs_user');
+    if (typeof clearPersonalDrafts === 'function') clearPersonalDrafts();
     const isRoot = !window.location.pathname.includes('/pages/');
     window.location.href = isRoot ? 'pages/auth/login.html' : '../pages/auth/login.html';
   },
@@ -292,44 +273,8 @@ const DB = {
       return { data: data ?? [], error };
     },
   },
-  scores: {
-    async list() {
-      if (!_sb) return { data: [], error: null };
-      const { data, error } = await _sb.from('scores').select('*').order('title');
-      if (error) console.error('[HighasuiDX] scores.list エラー:', error.message, error);
-      return { data: data ?? [], error };
-    },
-    async get(id) {
-      if (!_sb) return { data: null, error: null };
-      const { data, error } = await _sb.from('scores').select('*').eq('id', id).single();
-      if (error) console.error('[HighasuiDX] scores.get エラー:', error.message, error);
-      return { data, error };
-    },
-  },
-  ledger: {
-    async list(year) {
-      if (!_sb) return { data: [], error: null };
-      let q = _sb.from('ledger_entries').select('*').order('date', { ascending: false });
-      if (year) q = q.gte('date', `${year}-01-01`).lte('date', `${year}-12-31`);
-      const { data, error } = await q;
-      if (error) console.error('[HighasuiDX] ledger.list エラー:', error.message, error);
-      return { data: data ?? [], error };
-    },
-  },
-  instruments: {
-    async list() {
-      if (!_sb) return { data: [], error: null };
-      const { data, error } = await _sb.from('instruments').select('*').order('instrument_number');
-      if (error) console.error('[HighasuiDX] instruments.list エラー:', error.message, error);
-      return { data: data ?? [], error };
-    },
-    async findByQR(code) {
-      if (!_sb) return { data: null, error: null };
-      const { data, error } = await _sb.from('instruments').select('*').eq('instrument_number', code).single();
-      if (error) console.error('[HighasuiDX] instruments.findByQR エラー:', error.message, error);
-      return { data, error };
-    },
-  },
+  // ※ 2026-11-18: 存在しない表（scores / ledger_entries）や旧仕様を指していた scores・ledger・instruments を削除。
+  //   会計・備品の通信は accounting.js / equipment.js にある
 };
 
 // ── 初期化 ──
