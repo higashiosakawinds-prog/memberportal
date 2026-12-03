@@ -19,7 +19,7 @@
 // ══════════════════════════════════════════════════════════
 const APP_STAGE   = 'α';
 const APP_VERSION = '2.00';
-const APP_RELEASED_AT = '2026-11-26';   // リリース日（自動で入ります）
+const APP_RELEASED_AT = '2026-12-04';   // リリース日（自動で入ります）
 const APP_VERSION_LABEL = `${APP_STAGE} ${APP_VERSION}`;
 
 // ══════════════════════════════════════════════════════════
