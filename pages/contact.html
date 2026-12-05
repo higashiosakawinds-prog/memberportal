@@ -8,88 +8,6 @@
   <link rel="stylesheet" href="../css/common.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
   <style>
-    /* ── パスワードロック画面 ── */
-    .lock-overlay {
-      position: fixed; inset: 0; z-index: 9000;
-      background: var(--navy-900);
-      display: flex; align-items: center; justify-content: center;
-      padding: var(--space-4);
-    }
-    .lock-overlay.hidden { display: none; }
-    .lock-overlay::before {
-      content: '';
-      position: absolute; inset: 0;
-      background:
-        radial-gradient(ellipse at 20% 50%, rgba(201,168,76,0.06) 0%, transparent 60%),
-        radial-gradient(ellipse at 80% 20%, rgba(37,77,122,0.3) 0%, transparent 60%);
-      pointer-events: none;
-    }
-    .lock-card {
-      position: relative; z-index: 1;
-      width: 100%; max-width: 380px;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(201,168,76,0.2);
-      border-radius: var(--radius-xl);
-      padding: var(--space-8);
-      backdrop-filter: blur(12px);
-      animation: fadeInUp 0.4s ease both;
-    }
-    .lock-logo {
-      text-align: center;
-      margin-bottom: var(--space-6);
-    }
-    .lock-logo__icon {
-      width: 56px; height: 56px;
-      background: rgba(201,168,76,0.15);
-      border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      margin: 0 auto var(--space-3);
-    }
-    .lock-logo__title {
-      font-family: var(--font-display);
-      font-size: var(--text-xl);
-      font-weight: 700;
-      color: var(--white);
-      margin-bottom: var(--space-1);
-    }
-    .lock-logo__sub {
-      font-size: var(--text-xs);
-      color: var(--gold-400);
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-    }
-    .lock-error {
-      background: rgba(192,57,43,0.15);
-      border: 1px solid rgba(192,57,43,0.4);
-      border-radius: var(--radius-md);
-      padding: var(--space-3) var(--space-4);
-      color: #f1948a;
-      font-size: var(--text-sm);
-      margin-bottom: var(--space-4);
-      display: none;
-    }
-    .lock-error.show { display: block; }
-    .lock-submit {
-      width: 100%; padding: var(--space-4);
-      background: var(--gold-500); color: var(--navy-900);
-      border: none; border-radius: var(--radius-md);
-      font-size: var(--text-base); font-weight: 700;
-      cursor: pointer; transition: background var(--transition-fast), box-shadow var(--transition-fast);
-      font-family: var(--font-body); margin-top: var(--space-2);
-    }
-    .lock-submit:hover { background: var(--gold-400); box-shadow: var(--shadow-gold); }
-    .lock-form-control {
-      background: rgba(255,255,255,0.08) !important;
-      border-color: rgba(255,255,255,0.15) !important;
-      color: var(--white) !important;
-    }
-    .lock-form-control::placeholder { color: rgba(255,255,255,0.3) !important; }
-    .lock-form-control:focus {
-      border-color: var(--gold-500) !important;
-      box-shadow: 0 0 0 3px rgba(201,168,76,0.15) !important;
-    }
-    .lock-label { color: var(--gray-300) !important; }
-
     /* ── メインページ ── */
     .contact-tabs {
       display: flex; gap: 0;
@@ -192,31 +110,6 @@
 </head>
 <body>
 
-<!-- ── パスワードロック画面 ── -->
-<div class="lock-overlay" id="lock-overlay">
-  <div class="lock-card">
-    <div class="lock-logo">
-      <div class="lock-logo__icon">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="var(--gold-400)" stroke-width="1.5" width="28" height="28">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>
-        </svg>
-      </div>
-      <div class="lock-logo__title">連絡網</div>
-      <div class="lock-logo__sub">CONTACT PANEL</div>
-    </div>
-
-    <div class="lock-error" id="lock-error">パスワードが正しくありません。</div>
-
-    <div class="form-group">
-      <label class="form-label lock-label" for="lock-password">パスワード</label>
-      <input type="password" id="lock-password" class="form-control lock-form-control"
-        placeholder="パスワードを入力してください"
-        autocomplete="current-password">
-    </div>
-    <button class="lock-submit" id="lock-submit" type="button">開く</button>
-  </div>
-</div>
-
 <!-- ── ヘッダー / サイドバー ── -->
 <header class="site-header" id="site-header"></header>
 <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -232,6 +125,8 @@
         <h1 class="page-header__title">連絡網</h1>
       </div>
     </div>
+
+    <div id="no-access" class="alert alert-warning" hidden></div>
 
     <!-- タブ -->
     <div class="contact-tabs fade-in fade-in-1">
@@ -449,9 +344,6 @@
 //  設定
 // ══════════════════════════════════════════════════
 
-// ▼ 連絡網専用パスワード（本番前に変更してください）
-const CONTACT_PASSWORD = 'contact2026';
-
 // ══════════════════════════════════════════════════
 //  状態
 // ══════════════════════════════════════════════════
@@ -463,37 +355,23 @@ let pendingSend = null;    // 送信確認中のデータ
 // ══════════════════════════════════════════════════
 
 // ══════════════════════════════════════════════════
-//  パスワードロック
+//  開ける人の確認（v2.01: ページ内パスワードを廃止。役職で判定する）
+//    画面の出し分けだけ。送信履歴の保存は DB（RLS）でも同じ役職に絞っている
 // ══════════════════════════════════════════════════
-function unlock() {
-  const val = document.getElementById('lock-password').value;
-  if (val === CONTACT_PASSWORD) {
-    document.getElementById('lock-overlay').classList.add('hidden');
-    sessionStorage.setItem('contact_unlocked', '1');
-    initPage();
-  } else {
-    document.getElementById('lock-error').classList.add('show');
-    document.getElementById('lock-password').value = '';
-    document.getElementById('lock-password').focus();
-  }
-}
-
 document.addEventListener('DOMContentLoaded', () => {
-  // セッション内でアンロック済みか確認
-  if (sessionStorage.getItem('contact_unlocked') === '1') {
-    document.getElementById('lock-overlay').classList.add('hidden');
-    initPage();
+  if (!_sb || !getSessionUser()) return;
+  if (!canDo('nav_contact')) {
+    const el = document.getElementById('no-access');
+    el.textContent = 'このページは GM・団長・副団長・安全委員のみ使えます。';
+    el.hidden = false;
+    document.querySelectorAll('.contact-tabs, .contact-panel').forEach((x) => { x.hidden = true; x.style.display = 'none'; });
     return;
   }
-  // Enterキー対応
-  document.getElementById('lock-password').addEventListener('keydown', e => {
-    if (e.key === 'Enter') unlock();
-  });
-  document.getElementById('lock-submit').addEventListener('click', unlock);
+  initPage();
 });
 
 // ══════════════════════════════════════════════════
-//  ページ初期化（パスワード認証後に呼ばれる）
+//  ページ初期化（開ける役職のときだけ呼ばれる）
 // ══════════════════════════════════════════════════
 async function initPage() {
   await loadMembers();
@@ -556,11 +434,11 @@ async function loadMembers() {
       wrap.style.display = 'block';
       sel.innerHTML = userRoles.map(r => {
         const def = ROLE_DEFINITIONS.find(d => d.value === r);
-        return `<option value="${r}">${def?.label ?? r}</option>`;
+        return `<option value="${escHtml(r)}">${escHtml(def?.label ?? r)}</option>`;
       }).join('');
     } else if (userRoles.length === 1) {
       wrap.style.display = 'none';
-      if (sel) sel.innerHTML = `<option value="${userRoles[0]}">${(ROLE_DEFINITIONS.find(d=>d.value===userRoles[0])?.label) ?? userRoles[0]}</option>`;
+      if (sel) sel.innerHTML = `<option value="${escHtml(userRoles[0])}">${escHtml((ROLE_DEFINITIONS.find(d=>d.value===userRoles[0])?.label) ?? userRoles[0])}</option>`;
     }
   });
 

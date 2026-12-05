@@ -59,7 +59,7 @@
           <select class="form-control" id="st-pm" aria-label="支払い方法">
             <option value="">支払い方法すべて</option><option value="cash">現金</option><option value="credit">クレジット</option><option value="none">未登録</option>
           </select>
-          <label style="font-size:var(--text-sm);"><input type="checkbox" id="st-hide-rest" checked> 休団中の人を除く</label>
+          <label style="font-size:var(--text-sm);"><input type="checkbox" id="st-hide-rest"> 休団中の人を除く</label>
         </div>
       </details>
       <details class="acct-about">
@@ -387,10 +387,11 @@ function fillStatusFilters() {
   byId('st-legend').innerHTML = ['paid', 'partial', 'reported', 'unpaid', 'due', 'upcoming', 'free', 'exempt', 'not_member'].map((s) => A.duesBadge(s)).join(' ')
     + '<span class="acct-sub" style="display:inline;margin-left:6px;">休＝休団中　0円＝団費なし　免＝免除　特＝特例措置・後払い　個＝個別設定　差額＝あとから団費が上がった月（差額だけ受け取る）</span>';
 }
-function memberMatches(m, { f = byId('st-filter').value, q = byId('st-q').value.trim().toLowerCase() } = {}) {
+function memberMatches(m, { f = byId('st-filter').value, q = normalizeSearchText(byId('st-q').value) } = {}) {
   const cat = byId('st-cat').value, pm = byId('st-pm').value;
   const sum = S.summary[m.id] ?? {};
-  if (q && ![m.last_name + m.first_name, m.last_kana + m.first_kana, m.last_name + ' ' + m.first_name, m.part].some((x) => String(x ?? '').toLowerCase().includes(q))) return false;
+  // ひらがなでも読みで見つかる・空白は無視する（v2.01）
+  if (q && ![m.last_name + m.first_name, (m.last_kana ?? '') + (m.first_kana ?? ''), m.part].some((x) => normalizeSearchText(x).includes(q))) return false;
   if (byId('st-hide-rest').checked && sum.current_kind === 'rest') return false;
   if (cat && sum.current_category !== cat) return false;
   if (pm && (pm === 'none' ? !!m.payment_method : m.payment_method !== pm)) return false;
@@ -418,7 +419,7 @@ function renderStatus() {
     { key: 'review', label: '期間を確認する人', n: n('review'), unit: '人', warn: true, on: f === 'review' },
   ], (key) => { byId('st-filter').value = byId('st-filter').value === key ? '' : key; renderStatus(); });
   const extra = [byId('st-cat').value && (A.MEMBER_CAT[byId('st-cat').value] ?? ''), byId('st-pm').value && byId('st-pm').selectedOptions[0].text,
-    !byId('st-hide-rest').checked && '休団中の人も表示'].filter(Boolean);
+    byId('st-hide-rest').checked && '休団中の人を除く'].filter(Boolean);   // v2.01: 既定は「休団中の人も表示」
   byId('st-more-state').textContent = extra.length ? `（${extra.join('・')}）` : '';
   const tb = byId('st-tbody');
   if (!list.length) {
@@ -1091,8 +1092,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   byId('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
   byId('btn-reload').addEventListener('click', () => loadAll().then(() => toast('最新の内容にしました', 'success')).catch(() => {}));
 
-  // 支払い状況（開いたときの絞り込みは「未払いがある人」・Q13）
-  byId('st-filter').value = 'unpaid';
+  // 支払い状況（v2.01: 開いたときは「すべての団員」・休団中の人も表示。HTML の初期値のまま）
   ['st-q'].forEach((id) => byId(id).addEventListener('input', renderStatus));
   ['st-filter', 'st-cat', 'st-pm', 'st-hide-rest'].forEach((id) => byId(id).addEventListener('change', renderStatus));
   byId('st-fy').addEventListener('change', (e) => { S.fy = Number(e.target.value); loadAll().catch(() => {}); });

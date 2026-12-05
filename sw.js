@@ -111,6 +111,10 @@ async function staleWhileRevalidate(req) {
   const network = fetch(req)
     .then(res => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()); return res; })
     .catch(() => null);
+  // 保存は URL ごとなので、crossorigin なしで読んだ結果（opaque）が入っていることがある。
+  // それを crossorigin・integrity 付きの読み込み（mode: cors）に渡すと読み込みに失敗するので、そのときはネットから取る
+  // （v2.01: ダッシュボードのあとに団費の QR が出なかった＝QRCode が未定義。Google Fonts の CSS は opaque のまま保存してよい）
+  if (cached && cached.type === 'opaque' && req.mode === 'cors') return (await network) || new Response('', { status: 504 });
   return cached || (await network) || new Response('', { status: 504 });
 }
 

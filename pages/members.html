@@ -118,7 +118,7 @@
     <div class="card fade-in fade-in-1 mb-6">
       <div class="card__body">
         <div class="search-bar">
-          <input type="text" id="search-input" class="form-control" placeholder="氏名・フリガナで検索…">
+          <input type="text" id="search-input" class="form-control" placeholder="氏名・ふりがなで検索…">
           <!-- 選択肢は共通定義（config.js の区分・common.js の役職・下の PART_GROUPS）から作る -->
           <select id="filter-part" class="form-control" aria-label="楽器で絞り込み">
             <option value="">全楽器</option>
@@ -257,14 +257,14 @@ function buildFilterOptions(members) {
 
 // ─── リスト描画 ───
 function renderList() {
-  const keyword    = document.getElementById('search-input').value.trim().toLowerCase();
+  const keyword    = normalizeSearchText(document.getElementById('search-input').value);   // ひらがなでも読みで見つかる（v2.01）
   const category   = document.getElementById('filter-category').value;
   const roleFilter = document.getElementById('filter-role').value;
   const partFilter = document.getElementById('filter-part').value;
   const showDetail = canViewDetail();
 
   const filtered = allMembers.filter(m => {
-    const name = `${m.last_name}${m.first_name}${m.last_kana}${m.first_kana}`.toLowerCase();
+    const name = normalizeSearchText(`${m.last_name}${m.first_name}${m.last_kana ?? ''}${m.first_kana ?? ''}`);
     if (keyword && !name.includes(keyword)) return false;
     if (category && m.category !== category) return false;
     if (roleFilter) {

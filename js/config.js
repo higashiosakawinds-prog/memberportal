@@ -31,7 +31,7 @@ const _GAS_PROD = {
   DUES:     'https://script.google.com/macros/s/AKfycbwvfg_SisVkhgPg8XqWWztiRKwOx7nwAP2JIJzTltuLeYvb8n1yzh2CCxCOEg_Vy91xlg/exec',
   // 出納帳用スプレッドシート
   LEDGER:   'https://script.google.com/macros/s/AKfycbx-mwLTKGdHA2zjvQZiMOylDGDgT2Xl4abynm2kQV7968muF95uWAJ602yiEyKGveXJ/exec',
-  // 活動・出欠用スプレッドシート
+  // 活動・出欠用スプレッドシート（v2.01 から画面では使わない。出欠は Supabase の attendance）
   ACTIVITY: 'https://script.google.com/macros/s/AKfycbzpDrOSmqliAEMOsPsTMIuiU8ScAxqLGFpOfdi-nGJ5TK2gVK95Pr4F5H4D4ceP-16R/exec',
   // 見学者メール送信用（Gmail）
   VISITOR:  'https://script.google.com/macros/s/AKfycbzYkYBMlJFk4kuxSeJbPU6RzuD26tojo69kK8XQB1eh4i3zScfVxqaD6yUn7TlayjMhrw/exec',

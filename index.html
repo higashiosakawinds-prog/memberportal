@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" href="android-chrome-192x192.png" sizes="192x192">
   <!-- Supabase SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous"></script>
   <style>
     /* ── ダッシュボードの各データセクション ──
        中に差し込まれるテーブルは列が多くてもカード内で横スクロールさせ、
@@ -529,7 +529,6 @@ async function loadUpcomingActivities() {
 
     // 活動一覧と自分の参加状況を並行取得
     const sessionUser = getSessionUser();
-    const gasOk = ACTIVITY_GAS_URL_DASH && !ACTIVITY_GAS_URL_DASH.includes('YOUR_ACTIVITY');
 
     const [actResult, attRes] = await Promise.all([
       _sb.from('activities')
@@ -538,8 +537,8 @@ async function loadUpcomingActivities() {
         .lte('activity_date', nextMonthStr)
         .eq('is_cancelled', false)
         .order('activity_date', { ascending: true }),
-      (sessionUser && gasOk)
-        ? Net.gas(`${ACTIVITY_GAS_URL_DASH}?action=getMyAttendance&memberId=${encodeURIComponent(sessionUser.id)}&_t=${Date.now()}`)
+      sessionUser
+        ? Attendance.mine().then(data => ({ ok: true, data }), e => { console.warn('参加状況取得失敗:', e.message); return { ok: false }; })
         : Promise.resolve({ ok: true, data: {} }),
     ]);
     const myAtt = attRes.ok ? (attRes.data ?? {}) : null;
