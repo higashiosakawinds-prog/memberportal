@@ -444,6 +444,53 @@ function canDo(permissionKey) {
 }
 
 // ─────────────────────────────────────────
+// 役職の読み直し（v2.01）
+//   hs_user（画面の出し分けに使う役職）はログインした時に保存するだけなので、あとから役職が変わっても
+//   ログインし直すまで古いままだった（会計委員を付けた人が会計管理を開けなかった）。
+//   ページを開いたときに DB の役職と比べ、違えば書き換えて1回だけ読み込み直す。
+//   読み直しは ROLE_REFRESH_TTL_MS に1回まで（タブごと）。実際の権限は従来どおり DB（RLS・RPC）が判定する
+// ─────────────────────────────────────────
+const ROLE_REFRESH_TTL_MS = 5 * 60 * 1000;
+async function refreshSessionRoles() {
+  try {
+    const user = getSessionUser();
+    if (!user?.id || typeof _sb === 'undefined' || !_sb) return;
+    const key = `hs_roles_checked_${user.id}`;
+    if (Date.now() - Number(sessionStorage.getItem(key) || 0) < ROLE_REFRESH_TTL_MS) return;
+    const { data: { session } } = await _sb.auth.getSession();
+    if (session?.user?.id !== user.id) return;   // ログインしていない・別の人のときは触らない
+    // 問い合わせの前に記録する（読み込み直しが繰り返されない・取得に失敗してもページごとに読み直さない）
+    sessionStorage.setItem(key, String(Date.now()));
+    const { data, error } = await _sb.from('profiles')
+      .select('roles, last_name, first_name, part').eq('id', user.id).maybeSingle();
+    if (error || !data) return;
+
+    const roles = Array.isArray(data.roles) && data.roles.length > 0 ? data.roles : ['member'];   // login.html と同じ
+    const cur = Array.isArray(user.roles) ? user.roles : [user.role].filter(Boolean);
+    const sameRoles = roles.length === cur.length && [...roles].sort().join(',') === [...cur].sort().join(',');
+    const name = `${data.last_name ?? ''}${data.first_name ?? ''}`;
+    if (sameRoles && user.name === name && user.part === data.part) return;
+
+    localStorage.setItem('hs_user', JSON.stringify({ ...user, name, roles, part: data.part }));
+    if (!sameRoles) location.reload();   // サイドバー・ページの出し分けを新しい役職でやり直す
+  } catch (e) {
+    console.warn('役職を読み直せませんでした', e);
+  }
+}
+
+// ─────────────────────────────────────────
+// 検索用の文字の正規化（v2.01）
+//   全角/半角をそろえ（NFKC）、小文字にし、ひらがなをカタカナに直し、空白を除く。
+//   フリガナはカタカナで保存しているので、ひらがなで入力しても読みで見つかるようにする。
+//   検索語と検索される文字の両方に通して比べる
+// ─────────────────────────────────────────
+function normalizeSearchText(value) {
+  return String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(/\s+/g, '');
+}
+
+// ─────────────────────────────────────────
 // 役職バッジHTML生成（複数対応）
 // ─────────────────────────────────────────
 function renderRoleBadges(roles) {
@@ -1591,6 +1638,75 @@ function closeModal(id) {
 }
 
 // ─────────────────────────────────────────
+// PDF ビューアー（v2.01。楽譜 scores.html・楽譜管理 score-editor.html）
+//   以前は iframe の src を「'' → PDF」と書き換えていたため、そのたびにブラウザの履歴が積まれ、
+//   スマホで「戻る」を押すと iframe だけが戻ってモーダルが残り、画面が固まったように見えた。
+//   ・iframe は毎回作り直し、DOM に入れる前に src を決める（履歴が増えない）
+//   ・モーダルを開いたら履歴を1件足し、「戻る」でモーダルを閉じる
+//   ・×・閉じる・外側のクリック・Esc で閉じたときは、足した履歴を戻して元に戻す
+//   ・別のページから「戻る」で戻ってきたとき（bfcache）は、開いたままのビューアーを閉じる
+// ─────────────────────────────────────────
+const PdfViewer = (() => {
+  let current = null;   // { modalId, iframeId, onClose, popped }
+
+  // iframe を作り直して url を表示する（url が空なら空の iframe にする）。新しい iframe を返す
+  function load(iframeId, url, onload) {
+    const old = document.getElementById(iframeId);
+    if (!old) return null;
+    const fresh = old.cloneNode(false);   // 属性（id・style・インラインの onload）は引き継ぐ
+    fresh.removeAttribute('src');
+    if (onload) fresh.addEventListener('load', onload);
+    if (url) fresh.src = url;             // DOM に入れる前に設定する（履歴に積まれない）
+    old.replaceWith(fresh);
+    return fresh;
+  }
+
+  function finish(popped) {
+    const c = current;
+    if (!c) return;
+    current = null;
+    load(c.iframeId, null);               // PDF を外す（メモリの解放・iOS で操作を受け付けなくなるのを防ぐ）
+    try { c.onClose?.(); } catch (e) { console.warn(e); }
+    if (!popped && history.state?.hsViewer === c.modalId) history.back();   // 足した履歴を戻す
+  }
+
+  // モーダルを開く（すでに開いていれば何もしない）
+  function open(modalId, iframeId, { onClose } = {}) {
+    const overlay = document.getElementById(modalId);
+    if (!overlay) return;
+    openModal(modalId);
+    if (current) return;
+    current = { modalId, iframeId, onClose };
+    history.pushState({ ...(history.state ?? {}), hsViewer: modalId }, '');
+    // どの閉じ方（×・閉じる・外側・Esc・closeModal）でも、open が外れたら後始末する
+    const obs = new MutationObserver(() => {
+      if (overlay.classList.contains('open')) return;
+      obs.disconnect();
+      if (current?.modalId === modalId) finish(current.popped);
+    });
+    obs.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // 「戻る」: ビューアーの履歴から出たら閉じる（履歴はブラウザが戻したので戻さない）
+  window.addEventListener('popstate', (e) => {
+    if (!current || e.state?.hsViewer === current.modalId) return;
+    current.popped = true;
+    closeModal(current.modalId);
+  });
+  // ビューアーを開いたまま再読み込みしたときは、残った印を消す（「戻る」が1回余分にかからないように）
+  if (history.state?.hsViewer) {
+    const { hsViewer, ...rest } = history.state;
+    history.replaceState(Object.keys(rest).length ? rest : null, '');
+  }
+  // 別のページ（PDF を全画面で開いた等）から戻ってきたら閉じる
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && current) closeModal(current.modalId);
+  });
+
+  return { open, load };
+})();
+
+// ─────────────────────────────────────────
 // 初期化
 // ─────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
@@ -1603,7 +1719,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ── 認証チェック（未ログインなら警告表示） ──
   if (checkAuth()) return;
-  
+  refreshSessionRoles();       // 役職が変わっていたら読み込み直す（v2.01）
+
   // ── メンテナンスチェック ──
   checkMaintenance();          // ページ単位（common.js の設定）
   SiteMaintenance.apply();     // 全体（DB の設定。画面が変わった時だけ読む）

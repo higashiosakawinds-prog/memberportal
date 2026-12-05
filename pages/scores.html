@@ -501,34 +501,35 @@ function openPdfPreview(storagePath, fileName, noConveniencePrint = false) {
 async function _doOpenPdfPreview(storagePath, fileName) {
   if (!_sb) { showToast('Supabase未接続です', 'error'); return; }
 
-  document.getElementById('pdf-loading').style.display = 'flex';
-  const iframe = document.getElementById('pdf-iframe');
-  iframe.style.display = 'none';
-  iframe.src = '';
-  document.getElementById('pdf-modal-title').textContent = fileName;
-
-  // 署名付きURL取得（60分有効）
-  const { data, error } = await _sb.storage
-    .from('scores')
-    .createSignedUrl(storagePath, 3600);
-
-  if (error || !data?.signedUrl) {
+  // 署名付きURL取得（60分有効）。ダウンロード用は保存として返す URL を別に作る
+  //   （別のサイトの URL には a.download が効かず、ページが PDF に切り替わって「戻る」で固まる原因になった・v2.01）
+  const bucket = _sb.storage.from('scores');
+  const [view, dl] = await Promise.all([
+    bucket.createSignedUrl(storagePath, 3600),
+    bucket.createSignedUrl(storagePath, 3600, { download: fileName }),
+  ]);
+  if (view.error || !view.data?.signedUrl) {
     showToast('PDFの取得に失敗しました', 'error');
     return;
   }
+  const downloadUrl = dl.data?.signedUrl ?? null;
 
-  const signedUrl = data.signedUrl;
-  iframe.src = signedUrl;
-
+  document.getElementById('pdf-modal-title').textContent = fileName;
+  document.getElementById('pdf-loading').style.display = 'flex';
   document.getElementById('pdf-download-btn').onclick = () => {
+    if (!downloadUrl) { showToast('ダウンロードの準備に失敗しました。もう一度開いてください', 'error'); return; }
     const a = document.createElement('a');
-    a.href = signedUrl;
-    a.download = fileName;
+    a.href = downloadUrl;
     a.click();
   };
 
   closeModal('modal-detail');
-  openModal('modal-pdf');
+  // iframe は作り直して表示する（履歴に積まない）。「戻る」でビューアーを閉じる（v2.01）
+  PdfViewer.open('modal-pdf', 'pdf-iframe', {
+    onClose: () => { document.getElementById('pdf-loading').style.display = 'flex'; },
+  });
+  document.getElementById('pdf-iframe').style.display = 'none';   // 作り直しても style は引き継ぐ。読み込めたらインラインの onload で表示する
+  PdfViewer.load('pdf-iframe', view.data.signedUrl);
 }
 
 // ── 貸出申請関連 ──

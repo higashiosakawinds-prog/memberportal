@@ -580,7 +580,7 @@ function renderList() {
     if (activeFilter === 'action') { if (!needsAction(r)) return false; }
     else if (activeFilter !== 'all' && r.status !== activeFilter) return false;
     if (kw) {
-      const text = `${r.name}${r.yomi ?? ''}${r.email}${r.phone ?? ''}`.toLowerCase();
+      const text = `${r.name}${r.yomi ?? ''}${r.email ?? ''}${r.phone ?? ''}`.toLowerCase();
       if (!text.includes(kw)) return false;
     }
     return true;
@@ -764,7 +764,7 @@ function openDetail(id) {
       <dt>お名前</dt><dd>${escHtml(r.name)} ${r.yomi ? `（${escHtml(r.yomi)}）` : ''}</dd>
       <dt>生年月日</dt><dd>${escHtml(r.birthday ?? '—')}${r.member_type === 'minor' ? ' <span class="badge badge-warning" style="font-size:10px;">未成年</span>' : ''}</dd>
       <dt>希望パート</dt><dd>${escHtml(PART_LABELS[r.part] ?? r.part ?? '—')}</dd>
-      <dt>メール</dt><dd><a href="mailto:${escHtml(r.email)}" style="color:var(--navy-600);text-decoration:underline;">${escHtml(r.email)}</a></dd>
+      <dt>メール</dt><dd>${r.email ? `<a href="mailto:${escHtml(r.email)}" style="color:var(--navy-600);text-decoration:underline;">${escHtml(r.email)}</a>` : '—'}</dd>
       <dt>電話番号</dt><dd>${r.phone ? `<a href="tel:${escHtml(r.phone)}" style="color:var(--navy-600);text-decoration:underline;">${escHtml(r.phone)}</a>` : '—'}</dd>
       <dt>LINE ID</dt><dd>${escHtml(r.line_id ?? '—')}</dd>
       <dt>申込経路</dt><dd>${escHtml(r.source ?? '—')}</dd>
@@ -797,7 +797,7 @@ function openDetail(id) {
 
     <div class="vr-quick-actions">
       ${r.phone ? `<a class="btn btn-sm btn-outline" href="tel:${escHtml(r.phone)}">📞 電話する</a>` : ''}
-      ${r.line_id ? `<button class="btn btn-sm btn-outline" onclick="copyText('${escHtml(r.line_id)}')">💬 LINE IDをコピー</button>` : ''}
+      ${r.line_id ? `<button class="btn btn-sm btn-outline" data-line-id="${escHtml(r.line_id)}" onclick="copyText(this.dataset.lineId)">💬 LINE IDをコピー</button>` : ''}
     </div>
 
     <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:var(--space-2);">
@@ -811,7 +811,10 @@ function openDetail(id) {
     <div class="vr-chat-wrap" id="vr-chat-wrap">
       <div class="vr-chat-empty">読み込み中…</div>
     </div>
-    ${IS_PHONE ? `
+    ${!r.email ? `
+    <div style="background:var(--gray-100);border:1px dashed var(--gray-300);border-radius:var(--radius-md);padding:var(--space-4);text-align:center;color:var(--gray-500);font-size:var(--text-xs);line-height:1.8;">
+      ✉️ メールアドレスが登録されていないため、ここからはメールを送れません。<br>電話・LINE・Instagram など、登録した経路で連絡してください。
+    </div>` : IS_PHONE ? `
     <div style="background:var(--gray-100);border:1px dashed var(--gray-300);border-radius:var(--radius-md);padding:var(--space-4);text-align:center;color:var(--gray-500);font-size:var(--text-xs);line-height:1.8;">
       ✉️ メールの送信は<strong>パソコンから</strong>行えます。<br>スマートフォンでは、やりとりの<strong>閲覧のみ</strong>可能です。
     </div>` : `
@@ -1053,6 +1056,7 @@ const REPLY_NOTICE = '※このメールにご返信いただく際は、件名�
 async function sendChatMessage() {
   if (!currentDetail) return;
   if (IS_PHONE) { showToast('メール送信はパソコンから行ってください', 'error'); return; } // スマホは閲覧のみ
+  if (!currentDetail.email) { showToast('メールアドレスが登録されていないため送信できません', 'error'); return; } // K-08: 連絡先は任意
   const textarea = document.getElementById('chat-compose-body');
   const rawBody = textarea.value.trim();
   if (!rawBody) { showToast('本文を入力してください', 'error'); return; }

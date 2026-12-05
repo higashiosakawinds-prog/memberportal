@@ -8,52 +8,8 @@
   <link rel="stylesheet" href="../css/common.css">
   <link rel="stylesheet" href="../css/accounting.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
   <style>
-    /* ── パスワードロック画面 ── */
-    .lock-overlay {
-      position:fixed; inset:0;
-      background:var(--navy-900);
-      z-index:5000;
-      display:flex; align-items:center; justify-content:center;
-      padding:var(--space-4);
-    }
-    .lock-overlay.hidden { display:none; }
-    .lock-card {
-      background:rgba(255,255,255,0.05);
-      border:1px solid rgba(201,168,76,0.3);
-      border-radius:var(--radius-xl);
-      padding:var(--space-10) var(--space-8);
-      width:100%; max-width:360px;
-      text-align:center;
-    }
-    .lock-card__icon { margin:0 auto var(--space-5); color:var(--gold-400); }
-    .lock-card__title {
-      font-family:var(--font-display);
-      font-size:var(--text-2xl); font-weight:700;
-      color:var(--white); margin-bottom:var(--space-2);
-    }
-    .lock-card__sub {
-      font-size:var(--text-sm); color:rgba(255,255,255,0.5);
-      margin-bottom:var(--space-6);
-    }
-    .lock-card .form-control {
-      background:rgba(255,255,255,0.08);
-      border-color:rgba(255,255,255,0.15);
-      color:var(--white); text-align:center;
-      font-size:var(--text-lg); letter-spacing:.15em;
-    }
-    .lock-card .form-control:focus {
-      border-color:var(--gold-500);
-      box-shadow:0 0 0 3px rgba(201,168,76,0.15);
-    }
-    .lock-card .form-control::placeholder { color:rgba(255,255,255,0.2); }
-    .lock-error {
-      font-size:var(--text-sm); color:#f1948a;
-      margin-top:var(--space-3); display:none;
-    }
-    .lock-error.show { display:block; }
-
     /* ── ツールバー ── */
     .toolbar {
       display:flex; gap:var(--space-3); flex-wrap:wrap;
@@ -161,27 +117,7 @@
 <body>
 
 <!-- ══════════════════════════════════
-     パスワードロック画面
-     ══════════════════════════════════ -->
-<div class="lock-overlay" id="lock-overlay">
-  <div class="lock-card">
-    <svg class="lock-card__icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="48" height="48">
-      <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>
-    </svg>
-    <p class="lock-card__title">楽譜管理</p>
-    <p class="lock-card__sub">このページにアクセスするには<br>編集パスワードが必要です。</p>
-    <div class="form-group">
-      <input type="password" id="lock-password" class="form-control" placeholder="パスワードを入力" autocomplete="off">
-    </div>
-    <p class="lock-error" id="lock-error">パスワードが正しくありません。</p>
-    <button class="btn btn-gold w-full" style="margin-top:var(--space-4);justify-content:center;" id="lock-submit">
-      確認する
-    </button>
-  </div>
-</div>
-
-<!-- ══════════════════════════════════
-     メインコンテンツ（ロック解除後）
+     メインコンテンツ
      ══════════════════════════════════ -->
 <header class="site-header" id="site-header"></header>
 <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -577,11 +513,6 @@
 // ══════════════════════════════════════
 //  定数
 // ══════════════════════════════════════
-const EDITOR_PASSWORD = 'scores2026';
-
-// 編集可能ロール
-const EDITOR_ROLES = ['gm', 'leader','subleader', 'librarian'];
-
 // パートキー→表示名
 const PART_LABELS = {
   conductor:'指揮者譜', flute:'フルート', oboe:'オーボエ',
@@ -622,28 +553,6 @@ const acct = (typeof Accounting !== 'undefined' && canDo('nav_scoreedit')) ? Acc
 // ══════════════════════════════════════
 //  XSS対策
 // ══════════════════════════════════════
-
-// ══════════════════════════════════════
-//  パスワードロック
-// ══════════════════════════════════════
-function checkEditorRole() {
-  const user = getSessionUser();
-  if (!user) return false;
-  const roles = Array.isArray(user.roles) ? user.roles : [user.role].filter(Boolean);
-  return roles.some(r => EDITOR_ROLES.includes(r));
-}
-
-function unlock() {
-  const val = document.getElementById('lock-password').value;
-  if (val === EDITOR_PASSWORD) {
-    document.getElementById('lock-overlay').classList.add('hidden');
-    sessionStorage.setItem('score_editor_unlocked', '1');
-  } else {
-    document.getElementById('lock-error').classList.add('show');
-    document.getElementById('lock-password').value = '';
-    document.getElementById('lock-password').focus();
-  }
-}
 
 // ══════════════════════════════════════
 //  索引の自動生成
@@ -727,7 +636,7 @@ function renderTable() {
         ${s.formation ? `<span class="badge badge-navy">${escHtml(s.formation)}</span>` : '—'}
       </td>
       <td class="col-pdf" style="text-align:center;">
-        ${s.is_public
+        ${(s.is_public || isScheduleActive(s.publish_start, s.publish_end))   /* K-09: 期間指定の公開も「公開」（団員側 scores.html と同じ判定） */
           ? `<span class="badge badge-success">公開</span>`
           : `<span class="badge" style="background:var(--gray-200);color:var(--gray-500);">非公開</span>`}
       </td>
@@ -1276,36 +1185,47 @@ async function uploadPdfs() {
 }
 
 // ── PDF閲覧・ダウンロード ──
+let _pdfViewSeq = 0;   // 開くたびに増やす（前に開いたときの5秒のタイマーが、新しい PDF の表示に効かないように）
 async function openPdfViewer(storagePath, fileName) {
+  const seq = ++_pdfViewSeq;
   if (!_sb) { showToast('Supabase未接続のためPDFを取得できません', 'error'); return; }
 
   // ローディング状態をモーダルに表示
   document.getElementById('pdf-viewer-title').textContent = fileName + '.pdf';
   document.getElementById('pdf-viewer-loading').style.display = 'flex';
   document.getElementById('pdf-viewer-iframe').style.display = 'none';
-  document.getElementById('pdf-viewer-iframe').src = '';
   document.getElementById('pdf-viewer-download-btn').onclick = null;
   document.getElementById('pdf-viewer-newtab-btn').onclick = null;
-  openModal('modal-pdf-viewer');
+  // 「戻る」でビューアーを閉じる。iframe は作り直して履歴に積まない（v2.01）
+  PdfViewer.open('modal-pdf-viewer', 'pdf-viewer-iframe', {
+    onClose: () => { document.getElementById('pdf-viewer-loading').style.display = 'flex'; },
+  });
 
-  // 署名付きURL取得（60分有効）
-  const { data, error } = await _sb.storage
-    .from('scores')
-    .createSignedUrl(storagePath, 3600);
+  // 署名付きURL取得（60分有効）。ダウンロード用は保存として返す URL を別に作る
+  //   （別のサイトの URL には a.download が効かず、ページが PDF に切り替わってしまうため・v2.01）
+  const bucket = _sb.storage.from('scores');
+  const [view, dl] = await Promise.all([
+    bucket.createSignedUrl(storagePath, 3600),
+    bucket.createSignedUrl(storagePath, 3600, { download: fileName + '.pdf' }),
+  ]);
+  const error = view.error;
 
-  if (error || !data?.signedUrl) {
+  if (error || !view.data?.signedUrl) {
     closeModal('modal-pdf-viewer');
     showToast('PDFの取得に失敗しました: ' + (error?.message ?? '不明なエラー'), 'error');
     return;
   }
+  // 読み込みのあいだに閉じられていたら表示しない
+  if (seq !== _pdfViewSeq || !document.getElementById('modal-pdf-viewer').classList.contains('open')) return;
 
-  const signedUrl = data.signedUrl;
+  const signedUrl = view.data.signedUrl;
+  const downloadUrl = dl.data?.signedUrl ?? null;
 
   // ダウンロード・新しいタブボタンにURLをセット
   document.getElementById('pdf-viewer-download-btn').onclick = () => {
+    if (!downloadUrl) { showToast('ダウンロードの準備に失敗しました。もう一度開いてください', 'error'); return; }
     const a = document.createElement('a');
-    a.href = signedUrl;
-    a.download = fileName + '.pdf';
+    a.href = downloadUrl;
     a.click();
   };
   document.getElementById('pdf-viewer-newtab-btn').onclick = () => {
@@ -1313,24 +1233,18 @@ async function openPdfViewer(storagePath, fileName) {
   };
 
   // iframeにURLをセット（モバイルではiframeが動かない場合があるため案内も表示）
-  const iframe = document.getElementById('pdf-viewer-iframe');
-  iframe.onload = () => {
+  const show = () => {
     document.getElementById('pdf-viewer-loading').style.display = 'none';
-    iframe.style.display = 'block';
+    const f = document.getElementById('pdf-viewer-iframe');
+    if (f) f.style.display = 'block';
   };
-  // タイムアウト保険（5秒でローディングを消す）
-  setTimeout(() => {
-    document.getElementById('pdf-viewer-loading').style.display = 'none';
-    iframe.style.display = 'block';
-  }, 5000);
-  iframe.src = signedUrl;
+  PdfViewer.load('pdf-viewer-iframe', signedUrl, show);
+  // タイムアウト保険（5秒でローディングを消す）。閉じたあとは何もしない
+  setTimeout(() => { if (seq === _pdfViewSeq && document.getElementById('modal-pdf-viewer').classList.contains('open')) show(); }, 5000);
 }
 
 function closePdfViewer() {
-  // iframeのsrcをリセットしてメモリ解放・音声/動画の停止
-  const iframe = document.getElementById('pdf-viewer-iframe');
-  if (iframe) { iframe.src = ''; iframe.style.display = 'none'; }
-  document.getElementById('pdf-viewer-loading').style.display = 'flex';
+  // iframe の片づけ・足した履歴の戻しは PdfViewer が行う（v2.01）
   closeModal('modal-pdf-viewer');
 }
 
@@ -1725,18 +1639,18 @@ async function loadScores() {
 // ══════════════════════════════════════
 document.addEventListener('DOMContentLoaded', async () => {
 
-  // ── セッション内でアンロック済みか確認 ──
-  if (sessionStorage.getItem('score_editor_unlocked') === '1') {
-    document.getElementById('lock-overlay').classList.add('hidden');
-  }
-
-  // ── パスワード送信 ──
-  const lockSubmit = document.getElementById('lock-submit');
-  if (lockSubmit) {
-    lockSubmit.addEventListener('click', unlock);
-    document.getElementById('lock-password').addEventListener('keydown', e => {
-      if (e.key === 'Enter') unlock();
-    });
+  // ── 開ける人の確認（v2.01: ページ内パスワードを廃止。役職で判定する） ──
+  //    画面の出し分けだけ。楽譜・PDF の書き込みは DB（RLS）でも同じ役職（nav_scoreedit）に絞っている
+  if (!_sb || !getSessionUser()) return;
+  if (!canDo('nav_scoreedit')) {
+    const main = document.querySelector('.main-content');
+    [...main.children].forEach((el) => { if (!el.classList.contains('page-header')) el.style.display = 'none'; });
+    document.getElementById('score-editor-actions').style.display = 'none';
+    const msg = document.createElement('div');
+    msg.className = 'alert alert-warning';
+    msg.textContent = 'このページは GM・団長・副団長・蔵書委員のみ使えます。';
+    main.querySelector('.page-header').after(msg);
+    return;
   }
 
   // ── 通常の初期化 ──
