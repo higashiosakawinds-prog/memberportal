@@ -283,6 +283,7 @@ const PART_LABELS = {
   ssaxophone:'S.Sax',asaxophone:'A.Sax',tsaxophone:'T.Sax',bsaxophone:'B.Sax',
   horn:'Hr',trumpet:'Tp',trombone:'Tb',euphonium:'Euph',tuba:'Tu',
   percussion:'Perc',contrabass:'CB',piano:'Pf',staff:'Staff',other:'他',
+  saxophone:'Sax',   // 旧データ用
 };
 
 // ── 状態 ──
@@ -337,24 +338,35 @@ async function loadActivities() {
     .from('activities')
     .select('*')
     .order('activity_date', { ascending: false });
+  activitiesLoadError = !!error;
   if (!error) allActivities = data ?? [];
+  else console.warn('活動の取得失敗:', error.message);
 }
+
+// 読み込みに失敗したら、空の状態（0名・全員登録済み）と見分けがつくように画面に出す（ux-reviewer）
+let activitiesLoadError = false;
+let membersLoadError    = false;
+let countsLoadError     = false;
 
 async function loadMembers() {
   if (!_sb) return;
-  const { data } = await _sb
+  const { data, error } = await _sb
     .from('profiles')
     .select('id,last_name,first_name,part,category,email')
     .order('part').order('last_name');
+  membersLoadError = !!error;
+  if (error) console.warn('団員の取得失敗:', error.message);
   allMembers = (data ?? []).filter(m => m.category !== 'rest');
 }
 
 async function loadAllAttendance() {
   try {
     attCounts = await Attendance.counts();
+    countsLoadError = false;
   } catch (e) {
     console.warn('参加状況取得失敗:', e.message);
-    showToast('出欠の人数を読み込めませんでした', 'error');
+    countsLoadError = true;
+    showToast('人数を読み込めませんでした。再読み込みしてください', 'error');
   }
 }
 
@@ -390,7 +402,7 @@ function renderActivityTable() {
   if (!tbody) return;
 
   if (!filtered.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:var(--space-10);color:var(--gray-500);">活動が登録されていません</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:var(--space-10);color:var(--gray-500);">${activitiesLoadError ? '活動を読み込めませんでした。ページを再読み込みしてください。' : '活動が登録されていません'}</td></tr>`;
     return;
   }
 
@@ -412,7 +424,7 @@ function renderActivityTable() {
         <td style="text-align:center;">
           <button class="btn btn-sm btn-outline" onclick="jumpToAttendance('${a.id}')"
             style="font-size:11px;padding:3px 10px;">
-            ${attCount ? `${attCount}名` : '0名'}
+            ${countsLoadError ? '—' : `${attCount}名`}
           </button>
         </td>
         <td style="white-space:nowrap;">
@@ -441,7 +453,7 @@ function buildAttendanceSelect() {
   sel.innerHTML = `<option value="">— 活動を選んでください —</option>` +
     sorted.map(a => {
       const upcoming = a.activity_date >= today;
-      return `<option value="${a.id}">[${upcoming?'予定':'済'}] ${fmtDate(a.activity_date)} ${escHtml(a.title)}</option>`;
+      return `<option value="${a.id}">[${a.is_cancelled ? '中止' : upcoming ? '予定' : '済'}] ${fmtDate(a.activity_date)} ${escHtml(a.title)}</option>`;
     }).join('');
 }
 
@@ -458,6 +470,12 @@ async function renderAttendance(activityId) {
   content.innerHTML = `<div style="text-align:center;padding:var(--space-6);"><div class="loading-spinner" style="margin:0 auto;"></div></div>`;
 
   const records = await loadAttendanceForActivity(activityId);
+  // 読み込み中に別の活動を選んだら描画しない
+  if (document.getElementById('att-activity-select')?.value !== activityId) return;
+  if (membersLoadError) {
+    content.innerHTML = `<div style="text-align:center;padding:var(--space-10);color:var(--gray-500);">団員を読み込めませんでした。ページを再読み込みしてください。</div>`;
+    return;
+  }
   if (!records) {
     content.innerHTML = `<div style="text-align:center;padding:var(--space-10);color:var(--gray-500);">出欠を読み込めませんでした。時間をおいてもう一度お試しください。</div>`;
     return;
@@ -511,7 +529,9 @@ async function renderAttendance(activityId) {
   }).join('');
 
   // 未登録者メールボタン
-  const mailBtnHtml = unregisteredMembers.length > 0
+  const mailBtnHtml = activity.is_cancelled
+    ? `<span class="badge badge-danger">中止</span> <span style="font-size:var(--text-sm);color:var(--gray-500);">中止の活動には出欠を登録できないため、お願いのメールは送れません</span>`
+    : unregisteredMembers.length > 0
     ? `<button class="btn btn-outline" onclick="mailToUnregistered('${activityId}')" style="color:var(--warning);border-color:var(--warning);">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>
         未登録${unregisteredMembers.length}名にメールを送る
@@ -576,12 +596,13 @@ async function renderAttendance(activityId) {
             <th style="width:60px;">パート</th>
             <th style="width:80px;">参加状況</th>
             <th>メモ</th>
-            <th style="width:110px;">登録日時</th>
+            <th style="width:110px;">最初の登録</th>
           </tr>
         </thead>
         <tbody>${tableRows || '<tr><td colspan="5" style="text-align:center;padding:var(--space-6);color:var(--gray-500);">団員データがありません</td></tr>'}</tbody>
       </table>
-    </div>`;
+    </div>
+    <p style="font-size:var(--text-xs);color:var(--gray-500);margin-top:var(--space-2);">メモは活動日の1か月後に消えます（出欠は残ります）。「最初の登録」は最初に登録した日時で、あとから変えても動きません。</p>`;
 }
 
 // ══════════════════════════════════════
@@ -610,7 +631,7 @@ async function mailToUnregistered(activityId) {
     ? activity.start_time.slice(0,5) + (activity.end_time ? ` ～ ${activity.end_time.slice(0,5)}` : '')
     : '';
 
-  const subject = `【東大阪吹奏楽団】出欠登録のお願い（${dateLabel} ${escHtml(activity.title)}）`;
+  const subject = `【東大阪吹奏楽団】出欠登録のお願い（${dateLabel} ${activity.title}）`;   // メールの件名なので escHtml しない
   const body =
 `団員の皆様
 
@@ -672,6 +693,7 @@ async function printAttendance(activityId) {
   });
 
   const w = window.open('', '_blank');
+  if (!w) { showToast('印刷用の画面を開けませんでした。ポップアップを許可してから、もう一度押してください', 'error'); return; }
   w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
   <title>参加登録状況 — ${escHtml(activity.title)}</title>
   <style>
@@ -820,7 +842,9 @@ async function deleteActivity() {
   // 出納のイベントに結びついた活動を消すと、結びつきも外れる（DB: on delete set null）
   const linkedEv = acct ? (Accounting.masters?.events ?? []).find(ev => ev.activity_id === editingId) : null;
   if (linkedEv) acctNote += `\n出納のイベント「${linkedEv.name}」との結びつきも外れます。`;
-  if (!confirm(`「${a?.title}」を削除しますか？\nこの活動の出欠（参加登録）も削除されます。${acctNote}`)) return;
+  const nAtt = attCounts[editingId] ?? 0;
+  if (!confirm(`「${a?.title}」を削除しますか？\nこの活動の出欠（参加登録）${nAtt ? nAtt + '名分' : ''}も削除され、元に戻せません。
+取りやめの場合は、削除せず「中止」にしてください。${acctNote}`)) return;
 
   const { error } = await _sb.from('activities').delete().eq('id', editingId);
   if (error) { showToast('削除失敗: ' + error.message, 'error'); return; }

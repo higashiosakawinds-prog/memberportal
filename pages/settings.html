@@ -281,7 +281,9 @@
           <span><strong style="color:var(--navy-800);">出欠登録のリマインド</strong><br>
             <small style="color:var(--gray-500);">活動の4日前・前日に、出欠が未登録の場合のみ</small></span>
         </label>
-        <label style="display:flex;gap:var(--space-3);align-items:flex-start;cursor:pointer;">
+        <!-- 団費未払いのお知らせは v2.01 で止めた（2.00 で団費が DB に移り、送る仕組みが古い GAS を読んでいたため）。
+             通知の設計（v2.0x）で作り直すまで項目を隠す。設定の値（notification_prefs.dues）はそのまま残す -->
+        <label style="display:none;gap:var(--space-3);align-items:flex-start;cursor:pointer;">
           <input type="checkbox" id="pref-dues" style="width:18px;height:18px;margin-top:2px;accent-color:var(--navy-600);">
           <span><strong style="color:var(--navy-800);">団費未払いのお知らせ</strong><br>
             <small style="color:var(--gray-500);">毎月25日に、当月分が未払いの場合のみ</small></span>
@@ -640,7 +642,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const wrap = document.getElementById('pref-visitors-wrap');
       if (wrap) wrap.style.display = 'flex';
     }
-    const { data } = await _sb.from('notification_prefs').select('*').eq('user_id', user.id).maybeSingle();
+    const { data, error } = await _sb.from('notification_prefs').select('*').eq('user_id', user.id).maybeSingle();
+    // 読めなかったときは「全部オン」に見せて保存させない（本人が切った設定を上書きしないため）
+    const saveBtn = document.getElementById('btn-save-prefs');
+    if (error) {
+      console.warn('通知の設定の取得失敗:', error.message);
+      if (saveBtn) saveBtn.disabled = true;
+      showToast('通知の設定を読み込めませんでした。ページを再読み込みしてください。', 'error');
+      return;
+    }
+    if (saveBtn) saveBtn.disabled = false;
     PREF_KEYS.forEach(k => {
       const el = document.getElementById(`pref-${k}`);
       if (!el) return;
@@ -681,7 +692,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el) row[k] = el.checked;
       });
       const { error } = await _sb.from('notification_prefs').upsert(row, { onConflict: 'user_id' });
-      if (error) { showToast('保存に失敗しました: ' + error.message, 'error'); return; }
+      if (error) { console.warn('通知の設定の保存失敗:', error.message); showToast('保存できませんでした。もう一度お試しください。', 'error'); return; }
       showToast('通知設定を保存しました', 'success');
     });
   });
