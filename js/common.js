@@ -1707,6 +1707,84 @@ const PdfViewer = (() => {
 })();
 
 // ─────────────────────────────────────────
+// 出欠（v2.01 で GAS から Supabase へ移行。設計: v2.01_出欠のSupabase移行_設計.md）
+//   ・画面側は GAS のころと同じ形（memberId・memberName・memberPart・status・note・registeredAt）で受け取る
+//   ・読み書きに失敗したら例外を投げる（呼ぶ側でトーストを出す）
+//   ・全員分は attendance_overview（メモは本人の分か、活動管理者のときだけ入る）
+// ─────────────────────────────────────────
+const Attendance = (() => {
+  const STATUSES = ['attending', 'absent', 'late', 'early_leave'];
+  const toRec = r => ({
+    memberId:     r.member_id,
+    memberName:   `${r.last_name ?? ''}${r.first_name ?? ''}`,
+    memberPart:   r.part ?? '',
+    category:     r.category ?? '',
+    status:       r.status,
+    note:         r.note ?? '',
+    registeredAt: r.registered_at,
+  });
+  const need = () => { if (!_sb) throw new Error('Supabase に接続できません'); };
+
+  // 自分の出欠 { activityId: { status, note, registeredAt } }
+  async function mine() {
+    need();
+    const uid = getSessionUser()?.id;
+    if (!uid) return {};
+    const { data, error } = await _sb.from('attendance')
+      .select('activity_id,status,note,registered_at').eq('member_id', uid);
+    if (error) throw error;
+    const out = {};
+    (data ?? []).forEach(r => { out[r.activity_id] = { status: r.status, note: r.note ?? '', registeredAt: r.registered_at }; });
+    return out;
+  }
+
+  // 1つの活動の全員分 [record]
+  async function list(activityId) {
+    need();
+    const { data, error } = await _sb.rpc('attendance_overview', { p_activity_id: activityId });
+    if (error) throw error;
+    return (data ?? []).map(toRec);
+  }
+
+  // 活動ごとの登録人数 { activityId: n }
+  async function counts() {
+    need();
+    const { data, error } = await _sb.rpc('attendance_counts');
+    if (error) throw error;
+    const out = {};
+    (data ?? []).forEach(r => { out[r.activity_id] = Number(r.n) || 0; });
+    return out;
+  }
+
+  // 登録・変更（1人1活動に1件）
+  async function save(activityId, status, note) {
+    need();
+    if (!STATUSES.includes(status)) throw new Error('出欠の状況が正しくありません');
+    const uid = getSessionUser()?.id;
+    if (!uid) throw new Error('ログインしてください');
+    const n = String(note ?? '').trim().slice(0, 500);
+    const { data, error } = await _sb.from('attendance')
+      .upsert({ activity_id: activityId, member_id: uid, status, note: n || null },
+              { onConflict: 'activity_id,member_id' })
+      .select('registered_at').single();
+    if (error) throw error;
+    return { status, note: n, registeredAt: data?.registered_at ?? new Date().toISOString() };
+  }
+
+  // 取り消し
+  async function cancel(activityId) {
+    need();
+    const uid = getSessionUser()?.id;
+    if (!uid) throw new Error('ログインしてください');
+    const { error } = await _sb.from('attendance').delete()
+      .eq('activity_id', activityId).eq('member_id', uid);
+    if (error) throw error;
+  }
+
+  return { STATUSES, mine, list, counts, save, cancel };
+})();
+
+// ─────────────────────────────────────────
 // 初期化
 // ─────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {

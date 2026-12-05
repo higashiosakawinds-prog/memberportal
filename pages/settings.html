@@ -368,7 +368,7 @@
             <label style="display:flex;gap:var(--space-3);align-items:flex-start;cursor:pointer;margin-bottom:var(--space-6);">
               <input type="checkbox" id="mt-block-outbound" style="width:18px;height:18px;margin-top:2px;accent-color:var(--navy-600);">
               <span><strong style="color:var(--navy-800);">メンテナンス中は外部への送信（GAS への書き込み・会計の連絡）を止める</strong><br>
-                <small style="color:var(--gray-500);">出欠・団費・出納帳のスプレッドシートへの書き込み、見学者へのメール送信、会計・団費の連絡（督促など）を止めます。本番で書き込みを確かめるときだけ外してください。見学の申し込みと返信メールの取り込みは止まりません。</small></span>
+                <small style="color:var(--gray-500);">見学者へのメール送信と、会計・団費の連絡（督促など）を止めます（出欠・団費・出納帳は 2.00・2.01 から Supabase に保存するので対象外）。本番で書き込みを確かめるときだけ外してください。見学の申し込みと返信メールの取り込みは止まりません。</small></span>
             </label>
 
             <div style="display:flex;justify-content:flex-end;">

@@ -288,9 +288,8 @@ const PART_LABELS = {
 // ── 状態 ──
 let allActivities = [];
 let allMembers    = [];
-let allAttendance = {}; // { activityId: [records] }
+let attCounts     = {}; // { activityId: 登録人数 }
 let editingId     = null;
-const isGasOk = () => ACTIVITY_GAS_URL && !ACTIVITY_GAS_URL.includes('YOUR_ACTIVITY');
 
 // ── ユーティリティ ──
 
@@ -351,21 +350,22 @@ async function loadMembers() {
 }
 
 async function loadAllAttendance() {
-  if (!isGasOk()) return;
   try {
-    const res  = await fetch(`${ACTIVITY_GAS_URL}?action=getAllAttendanceAll&_t=${Date.now()}`, { method:'GET', redirect:'follow' });
-    const json = await res.json();
-    if (json.ok) allAttendance = json.data ?? {};
-  } catch (e) { console.warn('参加状況取得失敗:', e.message); }
+    attCounts = await Attendance.counts();
+  } catch (e) {
+    console.warn('参加状況取得失敗:', e.message);
+    showToast('出欠の人数を読み込めませんでした', 'error');
+  }
 }
 
 async function loadAttendanceForActivity(activityId) {
-  if (!isGasOk()) return [];
   try {
-    const res  = await fetch(`${ACTIVITY_GAS_URL}?action=getAllAttendance&activityId=${encodeURIComponent(activityId)}&_t=${Date.now()}`, { method:'GET', redirect:'follow' });
-    const json = await res.json();
-    return json.ok ? (json.data ?? []) : [];
-  } catch (e) { return []; }
+    return await Attendance.list(activityId);
+  } catch (e) {
+    console.warn('出欠取得失敗:', e.message);
+    showToast('出欠を読み込めませんでした。時間をおいてもう一度お試しください', 'error');
+    return null;   // 呼ぶ側で中断する（全員を「未登録」と扱わないため）
+  }
 }
 
 // ══════════════════════════════════════
@@ -395,8 +395,7 @@ function renderActivityTable() {
   }
 
   tbody.innerHTML = filtered.map(a => {
-    const records = allAttendance[a.id] ?? [];
-    const attCount = records.length;
+    const attCount = attCounts[a.id] ?? 0;
     const typeBadge = `<span class="badge ${TYPE_CSS[a.activity_type] ?? ''}">${TYPE_LABELS[a.activity_type] ?? a.activity_type}</span>`;
     const timeStr   = fmtTime(a.start_time) + (a.end_time ? ` — ${fmtTime(a.end_time)}` : '');
 
@@ -459,6 +458,10 @@ async function renderAttendance(activityId) {
   content.innerHTML = `<div style="text-align:center;padding:var(--space-6);"><div class="loading-spinner" style="margin:0 auto;"></div></div>`;
 
   const records = await loadAttendanceForActivity(activityId);
+  if (!records) {
+    content.innerHTML = `<div style="text-align:center;padding:var(--space-10);color:var(--gray-500);">出欠を読み込めませんでした。時間をおいてもう一度お試しください。</div>`;
+    return;
+  }
   // memberId→record のマップ
   const recMap = {};
   records.forEach(r => { recMap[r.memberId] = r; });
@@ -589,6 +592,7 @@ async function mailToUnregistered(activityId) {
   if (!activity) return;
 
   const records = await loadAttendanceForActivity(activityId);
+  if (!records) return;
   // 有効なステータスを持つ記録のみ「登録済み」と見なす
   const VALID = new Set(['attending', 'absent', 'late', 'early_leave']);
   const registeredIds = new Set(records.filter(r => VALID.has(r.status)).map(r => r.memberId));
@@ -639,6 +643,7 @@ async function printAttendance(activityId) {
   if (!activity) return;
 
   const records = await loadAttendanceForActivity(activityId);
+  if (!records) return;
   const recMap  = {};
   records.forEach(r => { recMap[r.memberId] = r; });
 
@@ -652,10 +657,10 @@ async function printAttendance(activityId) {
     const status = rec ? (ATT_LABELS[rec.status] ?? rec.status) : '未登録';
     const statusColor = !rec ? '#999' : rec.status === 'attending' ? '#1e8449' : rec.status === 'absent' ? '#c0392b' : rec.status === 'late' ? '#ca6f1e' : '#1a5276';
     return `<tr>
-      <td>${m.last_name} ${m.first_name}</td>
-      <td>${PART_LABELS[m.part] ?? m.part ?? ''}</td>
-      <td style="color:${statusColor};font-weight:bold;">${status}</td>
-      <td>${rec?.note ?? ''}</td>
+      <td>${escHtml(`${m.last_name ?? ''} ${m.first_name ?? ''}`)}</td>
+      <td>${escHtml(PART_LABELS[m.part] ?? m.part ?? '')}</td>
+      <td style="color:${statusColor};font-weight:bold;">${escHtml(status)}</td>
+      <td>${escHtml(rec?.note ?? '')}</td>
     </tr>`;
   }).join('');
 
@@ -668,7 +673,7 @@ async function printAttendance(activityId) {
 
   const w = window.open('', '_blank');
   w.document.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8">
-  <title>参加登録状況 — ${activity.title}</title>
+  <title>参加登録状況 — ${escHtml(activity.title)}</title>
   <style>
     *{box-sizing:border-box;margin:0;padding:0;}
     body{font-family:'Noto Sans JP',sans-serif;font-size:12px;color:#1a1a1a;padding:20mm 15mm;}
@@ -683,11 +688,11 @@ async function printAttendance(activityId) {
     .footer{margin-top:20px;font-size:10px;color:#999;text-align:right;}
     @media print{body{padding:10mm;}}
   </style></head><body>
-  <h1>${activity.title}</h1>
+  <h1>${escHtml(activity.title)}</h1>
   <div class="meta">
-    <span>📅 ${activity.activity_date} (${fmtDate(activity.activity_date).split('(')[1]?.replace(')','') || ''})</span>
-    ${timeStr ? `<span>⏱ ${timeStr}</span>` : ''}
-    ${activity.location ? `<span>📍 ${activity.location}</span>` : ''}
+    <span>📅 ${escHtml(activity.activity_date)} (${escHtml(fmtDate(activity.activity_date).split('(')[1]?.replace(')','') || '')})</span>
+    ${timeStr ? `<span>⏱ ${escHtml(timeStr)}</span>` : ''}
+    ${activity.location ? `<span>📍 ${escHtml(activity.location)}</span>` : ''}
     <span>出力日：${today}</span>
   </div>
   <div class="summary">
@@ -815,7 +820,7 @@ async function deleteActivity() {
   // 出納のイベントに結びついた活動を消すと、結びつきも外れる（DB: on delete set null）
   const linkedEv = acct ? (Accounting.masters?.events ?? []).find(ev => ev.activity_id === editingId) : null;
   if (linkedEv) acctNote += `\n出納のイベント「${linkedEv.name}」との結びつきも外れます。`;
-  if (!confirm(`「${a?.title}」を削除しますか？\n参加登録データは残ります。${acctNote}`)) return;
+  if (!confirm(`「${a?.title}」を削除しますか？\nこの活動の出欠（参加登録）も削除されます。${acctNote}`)) return;
 
   const { error } = await _sb.from('activities').delete().eq('id', editingId);
   if (error) { showToast('削除失敗: ' + error.message, 'error'); return; }

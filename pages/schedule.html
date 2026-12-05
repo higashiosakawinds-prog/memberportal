@@ -282,7 +282,7 @@
       <!-- メモ -->
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" for="att-note">備考</label>
-        <input type="text" id="att-note" class="form-control" placeholder="例：15時頃から参加、16時30分退席予定">
+        <input type="text" id="att-note" class="form-control" maxlength="500" placeholder="例：15時頃から参加、16時30分退席予定">
         <span class="form-hint">幹部に伝えたいことがあれば記入してください。</span>
       </div>
  
@@ -428,7 +428,6 @@ let myAttendance  = {};  // { activityId: { status, note, registeredAt } }
 let currentFilter = 'upcoming';
 let pendingActivity = null;   // 登録中の活動
 let selectedStatus  = null;   // 選択された参加状況
-const isGasOk = () => ACTIVITY_GAS_URL && !ACTIVITY_GAS_URL.includes('YOUR_ACTIVITY');
  
 // ── ユーティリティ ──
  
@@ -449,15 +448,13 @@ async function loadActivities() {
  
 async function loadMyAttendance() {
   const user = getSessionUser();
-  if (!user || !isGasOk()) return;
+  if (!user) return;
   try {
-    const res  = await fetch(
-      `${ACTIVITY_GAS_URL}?action=getMyAttendance&memberId=${encodeURIComponent(user.id)}&_t=${Date.now()}`,
-      { method:'GET', redirect:'follow' }
-    );
-    const json = await res.json();
-    if (json.ok) myAttendance = json.data ?? {};
-  } catch (e) { console.warn('参加状況取得失敗:', e.message); }
+    myAttendance = await Attendance.mine();
+  } catch (e) {
+    console.warn('参加状況取得失敗:', e.message);
+    showToast('自分の参加状況を読み込めませんでした', 'error');
+  }
 }
  
 // ══════════════════════════════════════
@@ -672,51 +669,22 @@ async function submitAttendance() {
  
   const note = document.getElementById('att-note').value.trim();
  
-  // Supabase から名前を取得
-  let memberName = user.name ?? '';
-  if (_sb && !memberName) {
-    const { data } = await _sb.from('profiles').select('last_name,first_name').eq('id', user.id).single();
-    if (data) memberName = `${data.last_name}${data.first_name}`;
-  }
- 
   const a = pendingActivity;
-  let success = false;
- 
-  if (isGasOk()) {
-    try {
-      const res = await fetch(ACTIVITY_GAS_URL, {
-        method: 'POST', redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action:        'recordAttendance',
-          memberId:      user.id,
-          memberName,
-          memberPart:    user.part ?? '',
-          activityId:    a.id,
-          activityDate:  a.activity_date,
-          activityTitle: a.title,
-          status:        selectedStatus,
-          note,
-        }),
-      });
-      const json = await res.json();
-      success = json.ok;
-    } catch (e) { console.warn('参加登録失敗:', e.message); }
-  } else {
-    // GAS未接続でもローカル反映
-    success = true;
-  }
+  let saved = null;
+  try {
+    saved = await Attendance.save(a.id, selectedStatus, note);
+  } catch (e) { console.warn('参加登録失敗:', e.message); }
  
   btn.disabled = false;
   btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" width="15" height="15"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg> 登録する`;
  
-  if (!success && isGasOk()) {
-    showToast('登録に失敗しました。再度お試しください。', 'error');
+  if (!saved) {
+    showToast('登録に失敗しました。活動が中止になった可能性もあります。再読み込みしてからお試しください。', 'error');
     return;
   }
  
   // ローカル状態を更新
-  myAttendance[a.id] = { status: selectedStatus, note, registeredAt: new Date().toISOString() };
+  myAttendance[a.id] = saved;
  
   closeModal('modal-register');
  
@@ -750,18 +718,11 @@ async function cancelAttendance() {
   const btn = document.getElementById('btn-cancel-att');
   btn.disabled = true; btn.textContent = '取り消し中…';
  
-  let success = !isGasOk(); // GAS未接続時はスルー
-  if (isGasOk()) {
-    try {
-      const res = await fetch(ACTIVITY_GAS_URL, {
-        method:'POST', redirect:'follow',
-        headers:{ 'Content-Type':'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action:'cancelAttendance', memberId:user.id, activityId:pendingActivity.id }),
-      });
-      const json = await res.json();
-      success = json.ok;
-    } catch (e) { console.warn(e); }
-  }
+  let success = false;
+  try {
+    await Attendance.cancel(pendingActivity.id);
+    success = true;
+  } catch (e) { console.warn('取り消し失敗:', e.message); }
  
   btn.disabled = false; btn.textContent = '登録を取り消す';
  
@@ -1010,7 +971,7 @@ async function openAttOverviewModal(activityId) {
   document.getElementById('att-overview-content').style.display = 'none';
   openModal('modal-att-overview');
 
-  // GAS（出欠）と Supabase（パート）を並行取得
+  // 出欠と、団員のパート（0人のパートを出すため）を並行取得
   const [records, profiles] = await Promise.all([
     fetchActivityAttendance(activityId),
     fetchMemberParts(),
@@ -1045,15 +1006,13 @@ const AO_STATUSES = [
 ];
 
 async function fetchActivityAttendance(activityId) {
-  if (!isGasOk()) return [];
   try {
-    const res  = await fetch(
-      `${ACTIVITY_GAS_URL}?action=getAllAttendance&activityId=${encodeURIComponent(activityId)}&_t=${Date.now()}`,
-      { method:'GET', redirect:'follow' }
-    );
-    const json = await res.json();
-    return json.ok ? (json.data ?? []) : [];
-  } catch (e) { console.warn('出欠取得失敗:', e.message); return []; }
+    return await Attendance.list(activityId);
+  } catch (e) {
+    console.warn('出欠取得失敗:', e.message);
+    showToast('出欠を読み込めませんでした', 'error');
+    return [];
+  }
 }
 
 // 団員のパート一覧。取得できなければ null（0人パートの表示を省略する）
