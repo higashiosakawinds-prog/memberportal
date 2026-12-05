@@ -18,8 +18,8 @@
 //     APP_VERSION をその版数に書き換えます（release.yml がその版数で公開します）。
 // ══════════════════════════════════════════════════════════
 const APP_STAGE   = 'α';
-const APP_VERSION = '2.00';
-const APP_RELEASED_AT = '2026-12-04';   // リリース日（自動で入ります）
+const APP_VERSION = '2.01';
+const APP_RELEASED_AT = '2026-12-05';   // リリース日（自動で入ります）
 const APP_VERSION_LABEL = `${APP_STAGE} ${APP_VERSION}`;
 
 // ══════════════════════════════════════════════════════════
